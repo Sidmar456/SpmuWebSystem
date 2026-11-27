@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use App\Modules\Inspections\Inspection;
 use App\Modules\Procurement\Inquiry;
 use App\Modules\Procurement\PurchaseRequest;
@@ -11,6 +12,7 @@ use App\Modules\Turnovers\Iirup;
 use App\Modules\Turnovers\Turnover;
 use Database\Seeders\DemoFlowsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -22,6 +24,14 @@ class DemoFlowsSeederTest extends TestCase
     {
         Notification::fake();
         $this->seed(DemoFlowsSeeder::class);
+
+        // Every documented login exists with the documented role, status and password.
+        foreach ([['admin@example.com', 'admin', 'approved'], ['user@example.com', 'user', 'approved'], ['ben@example.com', 'user', 'approved'], ['bac@example.com', 'validator', 'approved'], ['pending@example.com', 'user', 'pending']] as [$email, $role, $status]) {
+            $user = User::where('email', $email)->first();
+            $this->assertNotNull($user, $email);
+            $this->assertSame([$role, $status], [$user->role->value, $user->status->value], $email);
+            $this->assertTrue(Hash::check('password', $user->password), $email);
+        }
 
         $statuses = fn (string $model) => $model::query()->distinct()->orderBy('status')->pluck('status')->map(fn ($s) => $s->value ?? $s)->all();
 

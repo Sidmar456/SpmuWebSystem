@@ -69,11 +69,16 @@ class DemoFlowsSeeder extends Seeder
 
     private function users(): void
     {
-        $this->admin = User::firstOrCreate(['email' => 'admin@example.com'], User::factory()->admin()->make(['name' => 'Supply Officer'])->getAttributes());
-        $this->ana = User::firstOrCreate(['email' => 'user@example.com'], User::factory()->make(['name' => 'Ana Cruz'])->getAttributes());
-        $this->ben = User::firstOrCreate(['email' => 'ben@example.com'], User::factory()->make(['name' => 'Ben Santos', 'office' => 'College of Information and Computing Sciences'])->getAttributes());
-        $this->bac = User::firstOrCreate(['email' => 'bac@example.com'], User::factory()->make(['name' => 'Carla Reyes', 'office' => 'Bids and Awards Committee', 'role' => 'validator'])->getAttributes());
-        User::firstOrCreate(['email' => 'pending@example.com'], User::factory()->make(['name' => 'Dan Lim', 'office' => 'Registrar', 'status' => 'pending'])->getAttributes());
+        // The factory makes a random email; the one we look up by must win.
+        $user = fn (string $email, array $attrs, bool $admin = false) => User::firstOrCreate(
+            ['email' => $email],
+            ($admin ? User::factory()->admin() : User::factory())->make(['email' => $email] + $attrs)->getAttributes(),
+        );
+        $this->admin = $user('admin@example.com', ['name' => 'Supply Officer'], admin: true);
+        $this->ana = $user('user@example.com', ['name' => 'Ana Cruz']);
+        $this->ben = $user('ben@example.com', ['name' => 'Ben Santos', 'office' => 'College of Information and Computing Sciences']);
+        $this->bac = $user('bac@example.com', ['name' => 'Carla Reyes', 'office' => 'Bids and Awards Committee', 'role' => 'validator']);
+        $user('pending@example.com', ['name' => 'Dan Lim', 'office' => 'Registrar', 'status' => 'pending']);
     }
 
     /** @return array<string, Item> */
