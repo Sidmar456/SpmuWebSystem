@@ -18,6 +18,8 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('can:admin')->group(function () {
         Route::post('inquiries/{inquiry}/answer', [InquiryController::class, 'answer']);
+        Route::post('purchase-requests/{purchaseRequest}/quotations', [PurchaseRequestController::class, 'storeQuotation']);
+        Route::delete('purchase-requests/{purchaseRequest}/quotations/{quotation}', [PurchaseRequestController::class, 'destroyQuotation']);
         Route::post('purchase-requests/{purchaseRequest}/delivery', [PurchaseRequestController::class, 'recordDelivery']);
         Route::post('purchase-requests/{purchaseRequest}/iar', [PurchaseRequestController::class, 'recordIar']);
         Route::post('purchase-requests/{purchaseRequest}/issue', [PurchaseRequestController::class, 'issue']);

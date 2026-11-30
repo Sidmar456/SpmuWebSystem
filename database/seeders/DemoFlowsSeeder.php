@@ -16,6 +16,7 @@ use App\Modules\Requests\ItemRequestLine;
 use App\Modules\Stocks\Item;
 use App\Modules\Stocks\MovementType;
 use App\Modules\Stocks\StockLedger;
+use App\Modules\Suppliers\Supplier;
 use App\Modules\Turnovers\Iirup;
 use App\Modules\Turnovers\IirupController;
 use App\Modules\Turnovers\Turnover;
@@ -215,7 +216,7 @@ class DemoFlowsSeeder extends Seeder
 
         // PR A: issued (microscopes, ICS) — the whole flow.
         $a = $makePr(0);
-        $this->steps($a, 8);
+        $this->steps($a, count(PrStep::cases()));
         $this->act($pr, 'recordDelivery', $this->admin, ['delivered_on' => now()->toDateString(), 'delivery_ref' => 'DR-5512'], $a);
         $line = $a->lines()->sole();
         $this->act($pr, 'recordIar', $this->admin, ['inspected_on' => now()->toDateString(), 'inspection_remarks' => 'One unit has a cracked lens, for replacement.', 'lines' => [['id' => $line->id, 'quantity_accepted' => 1]]], $a);
@@ -223,7 +224,7 @@ class DemoFlowsSeeder extends Seeder
 
         // PR B: delivered, waiting for the IAR (centrifuge, will be a PAR).
         $b = $makePr(1);
-        $this->steps($b, 8);
+        $this->steps($b, count(PrStep::cases()));
         $this->act($pr, 'recordDelivery', $this->admin, ['delivered_on' => now()->toDateString(), 'delivery_ref' => 'DR-5520'], $b);
 
         // PR C: at the BAC (validator's turn).
@@ -235,7 +236,13 @@ class DemoFlowsSeeder extends Seeder
         $this->act($pr, 'returnForCorrections', $this->bac, ['step' => 'bac_validated', 'remarks' => 'Specifications name a brand. Use generic specifications.'], $d);
 
         // PR E: just submitted, waiting for the TWG.
-        $makePr(4);
+        $e = $makePr(4);
+
+        // PR G: validated for shopping, waiting for the Supply Office to enter quotations.
+        $this->steps($this->copyPr($e, 'Chemistry laboratory, 2nd semester'), 3);
+
+        // PR H: quotations closed (AOQ), waiting for the BAC to recommend the award.
+        $this->steps($this->copyPr($e, 'Physics laboratory, 2nd semester'), 4);
 
         // PR F: parts for Ben's laptop, from the repair report.
         $repair = Inspection::where('user_id', $this->ben->id)->where('outcome', 'repair')->first();
@@ -245,13 +252,29 @@ class DemoFlowsSeeder extends Seeder
         ]);
     }
 
-    /** Record the first $count office steps, each by the role that owns it. */
+    /** Another PR with $pr's items (the SAI lines are already used, so this one is a free-text copy). */
+    private function copyPr(PurchaseRequest $pr, string $purpose): PurchaseRequest
+    {
+        $copy = PurchaseRequest::create(['user_id' => $pr->user_id, 'office' => $pr->office, 'purpose' => $purpose]);
+        $copy->lines()->createMany($pr->lines()->get(['description', 'unit', 'quantity', 'unit_cost'])->toArray());
+
+        return $copy;
+    }
+
+    /** Record the first $count office steps, each by the role that owns it, with three quotations before the AOQ. */
     private function steps(PurchaseRequest $pr, int $count): void
     {
-        $extra = ['series_assigned' => ['series_no' => '2026-11-0'.$pr->id], 'bid_awarded' => ['awarded_to' => 'Mindanao Lab Supply', 'award_amount' => 24000], 'po_signed' => ['po_no' => 'PO-2026-01'.$pr->id]];
+        $extra = ['series_assigned' => ['series_no' => '2026-11-0'.$pr->id], 'bac_validated' => ['mode' => 'svp'], 'burs_certified' => ['burs_no' => 'BURS-2026-11-0'.$pr->id], 'po_signed' => ['po_no' => 'PO-2026-01'.$pr->id]];
         foreach (array_slice(PrStep::cases(), 0, $count) as $step) {
+            if ($step === PrStep::QuotesEvaluated) {
+                foreach (['Mindanao Lab Supply' => 0.95, 'Zamboanga Scientific Trading' => 1.0, 'Peninsula Office Depot' => 1.04] as $name => $factor) {
+                    $prices = $pr->lines()->get()->mapWithKeys(fn ($l) => [$l->id => round($l->unit_cost * $factor, 2)])->all();
+                    $this->act(PurchaseRequestController::class, 'storeQuotation', $this->admin, ['supplier_id' => Supplier::firstOrCreate(['name' => $name])->id, 'quoted_on' => now()->toDateString(), 'prices' => $prices], $pr);
+                }
+            }
             $by = $step->role()->value === 'validator' ? $this->bac : $this->admin;
-            $this->act(PurchaseRequestController::class, 'recordStep', $by, ['step' => $step->value, 'done_on' => now()->toDateString()] + ($extra[$step->value] ?? []), $pr);
+            $date = $by === $this->bac ? [] : ['done_on' => now()->toDateString()]; // BAC steps are dated today by the server.
+            $this->act(PurchaseRequestController::class, 'recordStep', $by, ['step' => $step->value] + $date + ($extra[$step->value] ?? []), $pr);
         }
     }
 

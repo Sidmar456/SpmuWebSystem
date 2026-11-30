@@ -3,6 +3,7 @@
 namespace App\Modules\Procurement;
 
 use App\Models\User;
+use App\Modules\Accounts\Role;
 use App\Modules\Inspections\Inspection;
 use App\Modules\Inspections\InspectionOutcome;
 use App\Modules\Inspections\InspectionStatus;
@@ -53,7 +54,7 @@ class PurchaseRequestController
         abort_unless($this->seesAll($request->user()) || $purchaseRequest->user_id === $request->user()->id, 403);
 
         return response()->json([
-            'purchase_request' => $purchaseRequest->load(['user:id,name,email,office', 'lines.item:id,stock_no,name,unit,type', 'itemRequest:id,request_no,issued_at,received_by', 'inquiry:id,inquiry_no', 'inspection:id,inspection_no,outcome', 'steps.recorder:id,name', 'inspector:id,name']),
+            'purchase_request' => $purchaseRequest->load(['user:id,name,email,office', 'lines.item:id,stock_no,name,unit,type', 'itemRequest:id,request_no,issued_at,received_by', 'inquiry:id,inquiry_no', 'inspection:id,inspection_no,outcome', 'steps.recorder:id,name', 'inspector:id,name', 'quotations.supplier:id,name']),
             'next_step' => $purchaseRequest->status === PurchaseRequestStatus::Submitted ? $purchaseRequest->nextStep()?->value : null,
             'par_threshold' => config('spmu.par_threshold'),
         ]);
@@ -69,16 +70,18 @@ class PurchaseRequestController
     {
         $step = $this->currentStepFor($request->user(), $purchaseRequest, $request->input('step'));
 
+        // BAC records its own steps live, so the date is today. Supply Office may backdate to match the paper.
+        $live = $step->role() === Role::Validator;
         $data = $request->validate([
-            'done_on' => ['required', 'date', 'before_or_equal:today'],
+            'done_on' => $live ? ['prohibited'] : ['required', 'date', 'before_or_equal:today'],
             'remarks' => ['nullable', 'string', 'max:255'],
         ] + $step->rules());
 
         $purchaseRequest->steps()->create([
             'step' => $step,
-            'done_on' => $data['done_on'],
+            'done_on' => $live ? today() : $data['done_on'],
             'remarks' => $data['remarks'] ?? null,
-            'details' => array_intersect_key($data, $step->rules()) ?: null,
+            'details' => array_intersect_key($data, $step->rules()) + $this->computedDetails($purchaseRequest, $step) ?: null,
             'recorded_by' => $request->user()->id,
         ]);
         $purchaseRequest->touch();
@@ -93,6 +96,82 @@ class PurchaseRequestController
         }
 
         return response()->json(['purchase_request' => $purchaseRequest->fresh(['lines', 'steps.recorder:id,name'])]);
+    }
+
+    /**
+     * Details the server works out instead of trusting the form: the quotation count rule,
+     * and the winner (lowest complete total, first entered on a tie) for the BAC's recommendation.
+     */
+    private function computedDetails(PurchaseRequest $pr, PrStep $step): array
+    {
+        if ($step === PrStep::QuotesEvaluated) {
+            $mode = $pr->mode() ?? ProcurementMode::Svp;
+            if ($pr->quotations()->count() < $mode->minQuotes()) {
+                throw ValidationException::withMessages(['step' => $mode === ProcurementMode::Svp ? 'Shopping needs at least 3 quotations.' : 'Enter at least one bid.']);
+            }
+
+            return ['mode' => $mode->value];
+        }
+        if ($step === PrStep::AwardRecommended) {
+            $winner = $pr->quotations()->with('supplier:id,name')->first();
+
+            return ['supplier_id' => $winner->supplier_id, 'awarded_to' => $winner->supplier->name, 'award_amount' => $winner->total];
+        }
+
+        return [];
+    }
+
+    /** The Supply Office enters a supplier's quotation (SVP) or bid while the PR waits for quotations. */
+    public function storeQuotation(Request $request, PurchaseRequest $purchaseRequest): JsonResponse
+    {
+        return DB::transaction(function () use ($request, $purchaseRequest) {
+            $pr = $this->lock($purchaseRequest);
+            $this->requireQuoting($pr);
+            $lines = $pr->lines()->get()->keyBy('id');
+
+            $data = $request->validate([
+                'supplier_id' => ['required', 'integer', 'exists:suppliers,id', Rule::unique('purchase_request_quotations')->where('purchase_request_id', $pr->id)],
+                'quoted_on' => ['required', 'date', 'before_or_equal:today'],
+                'prices' => ['required', 'array'],
+                'prices.*' => ['required', 'numeric', 'min:0', 'max:9999999999'],
+            ], ['supplier_id.unique' => 'This supplier already has a quotation on this PR. Remove it first to re-enter it.']);
+
+            // The whole PR goes to one supplier, so a quotation must price every line.
+            if (collect(array_keys($data['prices']))->map(fn ($id) => (int) $id)->sort()->values()->all() !== $lines->keys()->sort()->values()->all()) {
+                throw ValidationException::withMessages(['prices' => 'Enter a unit price for every item.']);
+            }
+            $total = collect($data['prices'])->map(fn ($price, $id) => $lines[(int) $id]->quantity * $price)->sum();
+
+            $quotation = $pr->quotations()->create([
+                'supplier_id' => $data['supplier_id'],
+                'quoted_on' => $data['quoted_on'],
+                'prices' => $data['prices'],
+                'total' => round($total, 2),
+                'recorded_by' => $request->user()->id,
+            ]);
+
+            return response()->json(['quotation' => $quotation->load('supplier:id,name')], 201);
+        });
+    }
+
+    public function destroyQuotation(PurchaseRequest $purchaseRequest, PurchaseRequestQuotation $quotation): JsonResponse
+    {
+        abort_unless($quotation->purchase_request_id === $purchaseRequest->id, 404);
+
+        return DB::transaction(function () use ($purchaseRequest, $quotation) {
+            $this->requireQuoting($this->lock($purchaseRequest));
+            $quotation->delete();
+
+            return response()->json(null, 204);
+        });
+    }
+
+    /** Quotations can change only until the Supply Office closes them (the AOQ). */
+    private function requireQuoting(PurchaseRequest $pr): void
+    {
+        if ($pr->status !== PurchaseRequestStatus::Submitted || $pr->nextStep() !== PrStep::QuotesEvaluated) {
+            throw ValidationException::withMessages(['supplier_id' => 'Quotations can be entered only after the BAC validates the PR, and until the abstract is closed.']);
+        }
     }
 
     /** Full delivery against the signed PO. The Supply Office then requests inspection. */
@@ -230,7 +309,7 @@ class PurchaseRequestController
         }
     }
 
-    /** TWG (through the Supply Office) or BAC sends the PR back for corrections. */
+    /** A checking office, the BAC, or a President who does not approve the award sends the PR back for corrections. */
     public function returnForCorrections(Request $request, PurchaseRequest $purchaseRequest): JsonResponse
     {
         return DB::transaction(fn () => $this->returnLocked($request, $this->lock($purchaseRequest)));
@@ -277,7 +356,9 @@ class PurchaseRequestController
             foreach ($data['lines'] as $line) {
                 PurchaseRequestLine::whereKey($line['id'])->update(['description' => $line['description'], 'quantity' => $line['quantity'], 'unit_cost' => $line['unit_cost']]);
             }
+            // New specs need new quotations: the whole flow starts again from the TWG.
             $purchaseRequest->steps()->delete();
+            $purchaseRequest->quotations()->delete();
             $purchaseRequest->forceFill(['purpose' => $data['purpose'], 'status' => PurchaseRequestStatus::Submitted, 'returned_remarks' => null, 'returned_at_step' => null])->save();
         });
 

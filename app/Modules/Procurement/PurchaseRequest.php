@@ -34,21 +34,26 @@ class PurchaseRequest extends Model
         });
     }
 
-    /**
-     * PRs the Supply Office must act on: an office step it records, the delivery, the IAR or the issue.
-     * Steps are recorded strictly in order, so 2 or 3 recorded steps means the BAC holds the PR.
-     */
+    /** PRs the Supply Office must act on: an office step it records, the delivery, the IAR or the issue. */
     public static function waitingForSupply(): Builder
     {
         return static::query()->where(fn ($q) => $q
-            ->where(fn ($q) => $q->where('status', PurchaseRequestStatus::Submitted)->where(fn ($q) => $q->has('steps', '<', 2)->orHas('steps', '>', 3)))
+            ->where(fn ($q) => static::atBacStep($q->where('status', PurchaseRequestStatus::Submitted), false))
             ->orWhereIn('status', [PurchaseRequestStatus::Ordered, PurchaseRequestStatus::Delivered, PurchaseRequestStatus::Inspected]));
     }
 
-    /** PRs at a BAC step (exactly 2 or 3 steps recorded, since steps go in order). */
+    /** PRs at a BAC step. */
     public static function waitingForBac(): Builder
     {
-        return static::query()->where('status', PurchaseRequestStatus::Submitted)->has('steps', '>=', 2)->has('steps', '<=', 3);
+        return static::atBacStep(static::query()->where('status', PurchaseRequestStatus::Submitted), true);
+    }
+
+    /** Steps are recorded strictly in order, so the number recorded says whose turn it is. */
+    private static function atBacStep(Builder $query, bool $bac): Builder
+    {
+        $positions = implode(',', PrStep::validatorPositions());
+
+        return $query->whereRaw('(select count(*) from purchase_request_steps where purchase_request_steps.purchase_request_id = purchase_requests.id) '.($bac ? 'in' : 'not in')." ($positions)");
     }
 
     public function user(): BelongsTo
@@ -64,6 +69,19 @@ class PurchaseRequest extends Model
     public function steps(): HasMany
     {
         return $this->hasMany(PurchaseRequestStepRecord::class)->orderBy('id');
+    }
+
+    public function quotations(): HasMany
+    {
+        return $this->hasMany(PurchaseRequestQuotation::class)->orderBy('total')->orderBy('id');
+    }
+
+    /** Set by the BAC when it validates the PR. */
+    public function mode(): ?ProcurementMode
+    {
+        $mode = $this->steps()->where('step', PrStep::BacValidated)->first()?->details['mode'] ?? null;
+
+        return $mode ? ProcurementMode::from($mode) : null;
     }
 
     /** The first office step not yet done, or null once the PO is signed. */
