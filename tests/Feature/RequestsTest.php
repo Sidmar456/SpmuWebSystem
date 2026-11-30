@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\Requests\ItemRequest;
 use App\Modules\Requests\RequestStatus;
 use App\Modules\Stocks\Item;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
@@ -143,7 +144,7 @@ class RequestsTest extends TestCase
         $this->assertSame('approved', $maria->status->value);
         $this->assertSame($maria->id, ItemRequest::find($id)->user_id);
         $this->assertNull(ItemRequest::find($id)->requester_name);
-        Notification::assertSentTo($maria, \Illuminate\Auth\Notifications\ResetPassword::class);
+        Notification::assertSentTo($maria, ResetPassword::class);
 
         $this->actingAs($admin)->postJson('/api/requests', [
             'requester' => 'new_account', 'requester_name' => 'Again', 'requester_office' => 'CICS', 'requester_email' => 'maria@example.com',
