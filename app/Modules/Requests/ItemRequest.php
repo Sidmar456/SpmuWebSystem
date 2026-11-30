@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** Requisition and Issue Slip (RIS). */
 class ItemRequest extends Model
 {
-    protected $fillable = ['user_id', 'office', 'purpose', 'status', 'remarks'];
+    protected $fillable = ['user_id', 'requester_name', 'office', 'purpose', 'status', 'remarks'];
 
     protected function casts(): array
     {

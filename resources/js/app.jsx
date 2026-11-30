@@ -2,7 +2,7 @@ import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import Layout from './components/Layout';
-import { Spinner } from './components/ui';
+import { RouteModal, Spinner } from './components/ui';
 import { AuthProvider, useAuth } from './lib/auth';
 import AccountList from './pages/accounts/AccountList';
 import Login from './pages/auth/Login';
@@ -26,8 +26,8 @@ import ItemList from './pages/stocks/ItemList';
 
 // Print slips and the inspection and procurement screens load only when opened, to keep the first download small.
 const slip = (name) => lazy(() => import('./pages/print/Slips').then((m) => ({ default: m[name] })));
-const [ClearanceSlip, IirupSlip, InquirySlip, IarSlip, IcsSlip, InspectionSlip, ParSlip, PurchaseRequestSlip, RequestSlip, TurnoverSlip] = [
-    'ClearanceSlip', 'IirupSlip', 'InquirySlip', 'IarSlip', 'IcsSlip', 'InspectionSlip', 'ParSlip', 'PurchaseRequestSlip', 'RequestSlip', 'TurnoverSlip',
+const [AoqSlip, ClearanceSlip, IirupSlip, InquirySlip, IarSlip, IcsSlip, InspectionSlip, ParSlip, PurchaseRequestSlip, RequestSlip, TurnoverSlip] = [
+    'AoqSlip', 'ClearanceSlip', 'IirupSlip', 'InquirySlip', 'IarSlip', 'IcsSlip', 'InspectionSlip', 'ParSlip', 'PurchaseRequestSlip', 'RequestSlip', 'TurnoverSlip',
 ].map(slip);
 const PurchaseRequestDetail = lazy(() => import('./pages/procurement/PurchaseRequestDetail'));
 const PurchaseRequestForm = lazy(() => import('./pages/procurement/PurchaseRequestForm'));
@@ -64,9 +64,33 @@ function GuestOnly() {
     return user ? <Navigate to="/" replace /> : <Outlet />;
 }
 
+// Form pages that open as a modal when reached through a ModalLink. [path, modal title, page, admin only]
+const MODAL_FORMS = [
+    ['/requests/new', ['New request', 'New walk-in request'], RequestForm],
+    ['/turnovers/new', 'Turn over property', TurnoverForm],
+    ['/inquiries/new', 'New availability inquiry', InquiryForm],
+    ['/purchase-requests/new', 'New purchase request', PurchaseRequestForm],
+    ['/inspections/new', 'Request a pre-inspection', InspectionForm],
+    ['/suppliers/new', 'Add supplier', SupplierForm, true],
+    ['/suppliers/:id/edit', 'Edit supplier', SupplierForm, true],
+    ['/stocks/new', 'Add item', ItemForm, true],
+    ['/stocks/:id/edit', 'Edit item', ItemForm, true],
+];
+
+/** Route modal whose title may differ for admins: `title` is a string or [personnel, admin]. */
+function FormModal({ title, children }) {
+    const { isAdmin } = useAuth();
+    return <RouteModal title={Array.isArray(title) ? title[isAdmin ? 1 : 0] : title}>{children}</RouteModal>;
+}
+
 function App() {
+    // A ModalLink keeps the page it came from in `background`: that page stays on screen and the form opens over it.
+    const location = useLocation();
+    const background = location.state?.background;
+
     return (
-        <Routes>
+        <>
+        <Routes location={background || location}>
             <Route element={<GuestOnly />}>
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
@@ -83,6 +107,7 @@ function App() {
                 <Route path="/iirups/:id/print" element={<IirupSlip />} />
                 <Route path="/inquiries/:id/print" element={<InquirySlip />} />
                 <Route path="/purchase-requests/:id/print" element={<PurchaseRequestSlip />} />
+                <Route path="/purchase-requests/:id/aoq" element={<AoqSlip />} />
                 <Route path="/purchase-requests/:id/iar" element={<IarSlip />} />
                 <Route path="/purchase-requests/:id/ics" element={<IcsSlip />} />
                 <Route path="/purchase-requests/:id/par" element={<ParSlip />} />
@@ -123,6 +148,24 @@ function App() {
                 </Route>
             </Route>
         </Routes>
+        {background && (
+            <Suspense fallback={null}>
+                <Routes>
+                    <Route element={<RequireAuth />}>
+                        {MODAL_FORMS.filter(([, , , admin]) => !admin).map(([path, title, Page]) => (
+                            <Route key={path} path={path} element={<FormModal title={title}><Page /></FormModal>} />
+                        ))}
+                    </Route>
+                    <Route element={<RequireAuth admin />}>
+                        {MODAL_FORMS.filter(([, , , admin]) => admin).map(([path, title, Page]) => (
+                            <Route key={path} path={path} element={<FormModal title={title}><Page /></FormModal>} />
+                        ))}
+                    </Route>
+                    <Route path="*" element={null} />
+                </Routes>
+            </Suspense>
+        )}
+        </>
     );
 }
 

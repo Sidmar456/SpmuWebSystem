@@ -1,7 +1,7 @@
 import { List, Plus, ShoppingCartSimple, SquaresFour } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, buttonClass, Card, EmptyState, Input, Pagination, Select, Spinner, StockBadge } from '../../components/ui';
+import { Alert, buttonClass, Card, EmptyState, Input, ModalLink, Pagination, Select, Spinner, StockBadge } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import ItemPhoto from './ItemPhoto';
@@ -30,7 +30,7 @@ export default function ItemList() {
 
     const { view: _view, ...apiFilters } = filters;
     const params = Object.fromEntries(Object.entries(apiFilters).filter(([, v]) => v !== ''));
-    const { data, error, loading } = useApi('/items', params);
+    const { data, error, loading } = useApi('/items', params, { live: true });
     const filtered = filters.search || filters.type || filters.status;
 
     return (
@@ -43,10 +43,10 @@ export default function ItemList() {
                     </p>
                 </div>
                 {isAdmin && (
-                    <Link to="/stocks/new" className={buttonClass('primary')}>
+                    <ModalLink to="/stocks/new" className={buttonClass('primary')}>
                         <Plus size={18} weight="bold" aria-hidden="true" />
                         Add item
-                    </Link>
+                    </ModalLink>
                 )}
             </div>
 
@@ -162,10 +162,10 @@ function ItemGrid({ items, loading }) {
                                     {item.unit} available
                                 </p>
                                 {item.quantity > 0 ? (
-                                    <Link to={`/requests/new?item=${item.id}`} className={`${buttonClass('secondary')} relative z-10 w-full`} aria-label={`Request ${item.name}`}>
+                                    <ModalLink to={`/requests/new?item=${item.id}`} className={`${buttonClass('secondary')} relative z-10 w-full`} aria-label={`Request ${item.name}`}>
                                         <ShoppingCartSimple size={18} aria-hidden="true" />
                                         Request
-                                    </Link>
+                                    </ModalLink>
                                 ) : (
                                     <span className="inline-flex min-h-11 items-center justify-center rounded-md bg-slate-100 text-sm text-slate-500 sm:min-h-9">Out of stock</span>
                                 )}

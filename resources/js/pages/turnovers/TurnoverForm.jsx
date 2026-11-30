@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, BackLink, Button, Card, EmptyState, ErrorSummary, Input, Select, Spinner, Textarea, useErrorFocus } from '../../components/ui';
+import { Alert, BackLink, Button, Card, ChoiceCard, EmptyState, ErrorSummary, Input, Select, Spinner, Textarea, useErrorFocus } from '../../components/ui';
 import { api, formErrors } from '../../lib/api';
 import { useApi } from '../../lib/useApi';
 import { CONDITIONS, REASONS } from './labels';
@@ -68,8 +68,8 @@ export default function TurnoverForm() {
         <div className="space-y-4">
             <div>
                 <BackLink to="/turnovers">My property</BackLink>
-                <h1 className="mt-1 text-xl font-semibold text-slate-900">Turn over property</h1>
-                <p className="text-sm text-slate-600">Property Return Slip (PRS). Return a property item issued to you to the Supply Office.</p>
+                <h1 className="mt-1 text-xl font-semibold text-slate-900 in-[dialog]:hidden">Turn over property</h1>
+                <p className="text-sm text-slate-600">Bring the item to the Supply Office. It stays under your name until they accept it.</p>
             </div>
 
             <Card>
@@ -144,25 +144,7 @@ export default function TurnoverForm() {
                             </legend>
                             <div className="mt-1 grid gap-2 sm:grid-cols-2">
                                 {Object.entries(CONDITIONS).map(([value, [label, hint]]) => (
-                                    <label
-                                        key={value}
-                                        className={`flex min-h-11 cursor-pointer gap-3 rounded-md p-3 text-sm ring-1 transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-brand ${
-                                            form.condition === value ? 'bg-brand/10 ring-brand' : 'bg-white ring-slate-300 hover:bg-slate-50'
-                                        }`}
-                                    >
-                                        <input
-                                            type="radio"
-                                            name="condition"
-                                            value={value}
-                                            checked={form.condition === value}
-                                            onChange={set('condition')}
-                                            className="mt-0.5 size-4 accent-brand"
-                                        />
-                                        <span>
-                                            <span className="block font-medium text-slate-900">{label}</span>
-                                            <span className="block text-xs text-slate-600">{hint}</span>
-                                        </span>
-                                    </label>
+                                    <ChoiceCard key={value} name="condition" value={value} checked={form.condition === value} onChange={set('condition')} label={label} hint={hint} />
                                 ))}
                             </div>
                             {errors.condition && (

@@ -46,13 +46,13 @@ export default function InquiryForm() {
         <div className="space-y-4">
             <div>
                 <BackLink to="/inquiries">Availability inquiries</BackLink>
-                <h1 className="mt-1 text-xl font-semibold text-slate-900">New availability inquiry</h1>
+                <h1 className="mt-1 text-xl font-semibold text-slate-900 in-[dialog]:hidden">New availability inquiry</h1>
                 <p className="text-sm text-slate-600">
-                    List what you need. Items the Supply Office tags as not available can go into a purchase request. Check{' '}
+                    For items not in{' '}
                     <Link to="/stocks" className="font-medium text-brand underline underline-offset-2">
                         Stocks
-                    </Link>{' '}
-                    first: items in stock are requested directly.
+                    </Link>
+                    . Items tagged not available can go into a purchase request.
                 </p>
             </div>
 

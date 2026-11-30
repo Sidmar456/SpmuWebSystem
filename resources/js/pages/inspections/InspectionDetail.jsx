@@ -1,7 +1,7 @@
 import { ArrowUUpLeft, CalendarBlank, ClipboardText, Printer, ShoppingCart, XCircle } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Alert, BackLink, Button, buttonClass, Card, Detail, formatDate, formatDateTime, Input, Modal, ProgressSteps, Select, Spinner, StatusBadge, Textarea, today } from '../../components/ui';
+import { Alert, BackLink, Button, buttonClass, Card, Detail, formatDate, formatDateTime, Input, Modal, ModalLink, ProgressSteps, Select, Spinner, StatusBadge, Textarea, today } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
@@ -15,7 +15,7 @@ export default function InspectionDetail() {
     const { isAdmin } = useAuth();
     const location = useLocation();
     const navigate = useNavigate();
-    const { data, error, loading, reload } = useApi(`/inspections/${id}`);
+    const { data, error, loading, reload } = useApi(`/inspections/${id}`, undefined, { live: true });
     const [dialog, setDialog] = useState(null); // 'schedule' | 'report' | 'cancel'
     const [notice, setNotice] = useState(location.state?.notice ?? '');
 
@@ -58,16 +58,16 @@ export default function InspectionDetail() {
                         </Link>
                     )}
                     {canTurnOver && (
-                        <Link to={`/turnovers/new?line=${i.line.id}&inspection=${i.id}`} className={buttonClass('primary')}>
+                        <ModalLink to={`/turnovers/new?line=${i.line.id}&inspection=${i.id}`} className={buttonClass('primary')}>
                             <ArrowUUpLeft size={18} aria-hidden="true" />
                             Turn over item
-                        </Link>
+                        </ModalLink>
                     )}
                     {!isAdmin && i.outcome && i.outcome !== 'unserviceable' && (
-                        <Link to={`/purchase-requests/new?inspection=${i.id}`} className={buttonClass(i.purchase_requests.length ? 'secondary' : 'primary')}>
+                        <ModalLink to={`/purchase-requests/new?inspection=${i.id}`} className={buttonClass(i.purchase_requests.length ? 'secondary' : 'primary')}>
                             <ShoppingCart size={18} aria-hidden="true" />
                             {i.purchase_requests.length ? 'Another purchase request' : 'Prepare purchase request'}
-                        </Link>
+                        </ModalLink>
                     )}
                     {!isAdmin && open && (
                         <Button variant="secondary" onClick={() => setDialog('cancel')}>

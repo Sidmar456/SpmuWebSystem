@@ -16,6 +16,7 @@ users 1───* item_requests 1───* item_request_lines *───1 items
   │                                                   │ *───0..1 items (after issue)
   └──1───* purchase_requests 1───* purchase_request_lines
                  │  1───* purchase_request_steps
+                 │  1───* purchase_request_quotations *───1 suppliers
                  │  *───0..1 inquiries, inspections
                  └  *───0..1 item_requests (the RIS it was issued on)
 
@@ -202,7 +203,11 @@ The stock card. One row per change to `items.quantity`.
 
 ### purchase_request_steps — Procurement
 
-One row per office step done. Unique (`purchase_request_id`, `step`). Columns: `step` (see `PrStep` in [MODULES.md](MODULES.md#procurement-availability-inquiry-sai-purchase-request-pr)), `done_on` date, `details` JSON (`series_no`, `awarded_to` and `award_amount`, `po_no`), `remarks`, `recorded_by`. Deleted when a returned PR is resubmitted.
+One row per office step done. Unique (`purchase_request_id`, `step`). Columns: `step` (see `PrStep` in [MODULES.md](MODULES.md#procurement-availability-inquiry-sai-purchase-request-pr)), `done_on` date, `details` JSON (`series_no`; `mode`; `supplier_id`, `awarded_to` and `award_amount` on `award_recommended`; `burs_no`; `po_no`), `remarks`, `recorded_by`. Deleted when a returned PR is resubmitted.
+
+### purchase_request_quotations — Procurement (S10.7)
+
+One supplier's quotation or bid for a whole PR. Unique (`purchase_request_id`, `supplier_id`) as `pr_quotations_pr_supplier_unique`. Columns: `supplier_id` (restrict on delete), `quoted_on` date, `prices` JSON (`{line id: unit price}`, every line), `total` decimal(14,2) computed by the server, `recorded_by`. Deleted when a returned PR is resubmitted.
 
 ### notifications — Notifications
 

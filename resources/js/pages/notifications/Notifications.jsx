@@ -9,7 +9,7 @@ export const notificationsChanged = () => window.dispatchEvent(new Event('notifi
 
 export default function Notifications() {
     const navigate = useNavigate();
-    const { data, error, loading, reload } = useApi('/notifications');
+    const { data, error, loading, reload } = useApi('/notifications', undefined, { live: true });
     const [message, setMessage] = useState('');
 
     async function open(n) {

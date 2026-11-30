@@ -146,13 +146,23 @@ Office steps (`PrStep`), recorded in order, each with `done_on` and optional `re
 | # | Step | Role | Extra fields | Can return |
 |---|---|---|---|---|
 | 1 | `twg_verified` | admin | — | yes |
-| 2 | `series_assigned` | admin | `series_no` | |
-| 3 | `bac_validated` | validator | — | yes |
-| 4 | `bid_awarded` | validator | `awarded_to`, `award_amount` | |
-| 5 | `burs_certified` | admin | — | |
-| 6 | `funds_certified` | admin | — | |
-| 7 | `contract_approved` | admin | — | |
-| 8 | `po_signed` | admin | `po_no` | |
+| 2 | `series_assigned` | admin | `series_no` | yes |
+| 3 | `bac_validated` | validator | `mode` (`svp` or `bidding`); no date, server records today | yes |
+| 4 | `quotes_evaluated` (AOQ/AOB closed) | admin | — (needs 3 quotations for `svp`, 1 bid for `bidding`) | |
+| 5 | `award_recommended` | validator | — (server stores the lowest total: `supplier_id`, `awarded_to`, `award_amount`) | yes |
+| 6 | `award_approved` (President) | admin | — | yes ("not approved") |
+| 7 | `contract_prepared` | admin | — | |
+| 8 | `burs_certified` | admin | `burs_no` | |
+| 9 | `funds_certified` | admin | — | |
+| 10 | `contract_approved` | admin | — | |
+| 11 | `po_signed` | admin | `po_no` | |
+
+Quotations (`purchase_request_quotations`): one per supplier per PR, a unit price for every line, total computed by the server. The whole PR goes to the lowest total (lot award); ties go to the one entered first. Entered and removed by the Supply Office only while `quotes_evaluated` is the next step; deleted when a returned PR is resubmitted.
+
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| POST | `/api/purchase-requests/{id}/quotations` | admin | `supplier_id`, `quoted_on`, `prices{line_id: unit_price}` |
+| DELETE | `/api/purchase-requests/{id}/quotations/{quotation}` | admin | Remove one, to re-enter it |
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|

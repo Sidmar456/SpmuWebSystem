@@ -7,7 +7,6 @@ use App\Modules\Notifications\Notify;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -21,7 +20,7 @@ class InquiryController
         $inquiries = Inquiry::query()
             ->with('user:id,name,office')
             ->withCount('lines')
-            ->when(! $this->isAdmin($request->user()), fn ($q) => $q->where('user_id', $request->user()->id))
+            ->when(! $request->user()->isAdmin(), fn ($q) => $q->where('user_id', $request->user()->id))
             ->when($request->status, fn ($q, $s) => $q->where('status', $s))
             ->latest('id')
             ->paginate(25);
@@ -31,7 +30,7 @@ class InquiryController
 
     public function show(Request $request, Inquiry $inquiry): JsonResponse
     {
-        abort_unless($this->isAdmin($request->user()) || $inquiry->user_id === $request->user()->id, 403);
+        abort_unless($request->user()->isAdmin() || $inquiry->user_id === $request->user()->id, 403);
 
         return response()->json(['inquiry' => $inquiry->load(['user:id,name,email,office', 'lines.purchaseRequestLine.purchaseRequest:id,pr_no', 'answerer:id,name'])]);
     }
@@ -91,10 +90,5 @@ class InquiryController
             : "{$inquiry->inquiry_no}: all items are available. Request them from Stocks.", "/inquiries/{$inquiry->id}");
 
         return response()->json(['inquiry' => $inquiry->fresh(['lines', 'answerer:id,name'])]);
-    }
-
-    private function isAdmin(User $user): bool
-    {
-        return Gate::forUser($user)->allows('admin');
     }
 }

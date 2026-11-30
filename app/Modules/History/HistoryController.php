@@ -29,49 +29,60 @@ class HistoryController
             ->when($request->from, fn ($q, $d) => $q->whereDate('created_at', '>=', $d))
             ->when($request->to, fn ($q, $d) => $q->whereDate('created_at', '<=', $d));
 
-        // shortcut: capped at the latest 200 of each kind; add paging when one person's history gets longer.
-        $requests = ItemRequest::query()->tap($scope)
-            ->with(['user:id,name,office', 'lines.item:id,name,unit'])
-            ->latest('id')->limit(200)->get()
-            ->map(fn (ItemRequest $r) => [
-                'kind' => 'request',
-                'id' => $r->id,
-                'number' => $r->request_no,
-                'status' => $r->status,
-                'user' => $r->user,
-                'summary' => $r->purpose,
-                'items' => $r->lines->map(fn ($l) => [
-                    'name' => $l->item->name,
-                    'unit' => $l->item->unit,
-                    'quantity' => $l->quantity_issued ?: ($l->quantity_approved ?: $l->quantity_requested),
-                ]),
-                'created_at' => $r->created_at,
-                'decided_at' => $r->decided_at,
-                'issued_at' => $r->issued_at,
-            ]);
+        // One newest-first page across both tables, then load only that page's records.
+        $page = ItemRequest::query()->tap($scope)->selectRaw("'request' as kind, id, created_at")
+            ->unionAll(Turnover::query()->tap($scope)->selectRaw("'turnover' as kind, id, created_at"))
+            ->orderByDesc('created_at')->orderByDesc('id')
+            ->paginate(25);
 
-        $turnovers = Turnover::query()->tap($scope)
-            ->with(['user:id,name,office', 'line.item:id,name,unit'])
-            ->latest('id')->limit(200)->get()
-            ->map(fn (Turnover $t) => [
-                'kind' => 'turnover',
-                'id' => $t->id,
-                'number' => $t->turnover_no,
-                'status' => $t->status,
-                'user' => $t->user,
-                'summary' => $t->reason,
-                'items' => [[
-                    'name' => $t->line->item->name,
-                    'unit' => $t->line->item->unit,
-                    'quantity' => $t->quantity,
-                ]],
-                'created_at' => $t->created_at,
-                'decided_at' => $t->decided_at,
-                'issued_at' => null,
-            ]);
+        $kinds = collect($page->items())->groupBy('kind');
+        $requests = ItemRequest::with(['user:id,name,office', 'lines.item:id,name,unit'])
+            ->findMany($kinds->get('request', collect())->pluck('id'))->keyBy('id');
+        $turnovers = Turnover::with(['user:id,name,office', 'line.item:id,name,unit'])
+            ->findMany($kinds->get('turnover', collect())->pluck('id'))->keyBy('id');
 
-        return response()->json([
-            'data' => $requests->concat($turnovers)->sortByDesc('created_at')->values(),
-        ]);
+        return response()->json($page->through(fn ($row) => $row->kind === 'request'
+            ? $this->requestEntry($requests[$row->id])
+            : $this->turnoverEntry($turnovers[$row->id])));
+    }
+
+    private function requestEntry(ItemRequest $r): array
+    {
+        return [
+            'kind' => 'request',
+            'id' => $r->id,
+            'number' => $r->request_no,
+            'status' => $r->status,
+            'user' => $r->requester_name ? ['name' => "{$r->requester_name} (walk-in)", 'office' => $r->office] : $r->user,
+            'summary' => $r->purpose,
+            'items' => $r->lines->map(fn ($l) => [
+                'name' => $l->item->name,
+                'unit' => $l->item->unit,
+                'quantity' => $l->quantity_issued ?: ($l->quantity_approved ?: $l->quantity_requested),
+            ]),
+            'created_at' => $r->created_at,
+            'decided_at' => $r->decided_at,
+            'issued_at' => $r->issued_at,
+        ];
+    }
+
+    private function turnoverEntry(Turnover $t): array
+    {
+        return [
+            'kind' => 'turnover',
+            'id' => $t->id,
+            'number' => $t->turnover_no,
+            'status' => $t->status,
+            'user' => $t->user,
+            'summary' => $t->reason,
+            'items' => [[
+                'name' => $t->line->item->name,
+                'unit' => $t->line->item->unit,
+                'quantity' => $t->quantity,
+            ]],
+            'created_at' => $t->created_at,
+            'decided_at' => $t->decided_at,
+            'issued_at' => null,
+        ];
     }
 }

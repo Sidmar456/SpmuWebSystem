@@ -113,9 +113,10 @@ Stories: S10.1, S10.2, S10.3.
 ## F13. The BAC validates and awards — Procurement
 
 1. Carla, a BAC member with the `validator` role, gets "PR-2026-0004 is ready for your step". She opens **Purchase requests**; she sees every PR.
-2. The specifications are fine, so she records **BAC validated**. Had they named a brand, she would **Return for corrections** with the reason, Ana would correct the PR (`PUT /api/purchase-requests/{id}`), and the steps would start again from the TWG.
-3. After the bidding she records **Bid awarded**: Mindanao Lab Supply, ₱22,800. The Supply Office is notified that it is its turn again.
-4. The officer records BURS certified, funds certified, contract approved and **PO signed** (PO-2026-0101) as the papers come back. The PR is now `ordered`, and Ana is notified.
+2. The specifications are fine and the amount is small, so she clicks **Validate · Shopping (SVP)**; the system records today's date. Had they named a brand, she would **Return for corrections** with the reason, Ana would correct the PR (`PUT /api/purchase-requests/{id}`), and the steps would start again from the TWG.
+3. The Supply Office enters three quotations (**Add quotation**: supplier, date, unit price per item). The Abstract of Quotations marks the lowest; the officer records **Quotations evaluated (AOQ)** and prints the AOQ.
+4. Carla clicks **Recommend Mindanao Lab Supply · ₱22,800**, the lowest total. The President approves; the officer records **Award approved**. Had the President not approved it, the officer would click **Award not approved** with the reason.
+5. The officer records contract prepared, BURS certified (BURS no.), funds certified, contract approved and **PO signed** (PO-2026-0101) as the papers come back. The PR is now `ordered`, and Ana is notified.
 
 Stories: S10.3, S1.7.
 

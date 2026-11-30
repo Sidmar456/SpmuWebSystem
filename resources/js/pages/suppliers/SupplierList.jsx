@@ -1,7 +1,7 @@
 import { Plus } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, buttonClass, Card, EmptyState, Input, Pagination, Spinner } from '../../components/ui';
+import { Alert, buttonClass, Card, EmptyState, Input, ModalLink, Pagination, Spinner } from '../../components/ui';
 import { useApi } from '../../lib/useApi';
 
 export default function SupplierList() {
@@ -30,10 +30,10 @@ export default function SupplierList() {
                     <h1 className="text-xl font-semibold text-slate-900">Suppliers</h1>
                     <p className="text-sm text-slate-600">Who the Supply Office buys from, and what each one supplies.</p>
                 </div>
-                <Link to="/suppliers/new" className={buttonClass('primary')}>
+                <ModalLink to="/suppliers/new" className={buttonClass('primary')}>
                     <Plus size={18} weight="bold" aria-hidden="true" />
                     Add supplier
-                </Link>
+                </ModalLink>
             </div>
 
             <Card>
@@ -53,9 +53,9 @@ export default function SupplierList() {
                     <EmptyState>
                         {filters.search ? 'No suppliers match this search.' : 'No suppliers yet. '}
                         {!filters.search && (
-                            <Link to="/suppliers/new" className="font-medium text-brand underline underline-offset-2">
+                            <ModalLink to="/suppliers/new" className="font-medium text-brand underline underline-offset-2">
                                 Add the first one
-                            </Link>
+                            </ModalLink>
                         )}
                     </EmptyState>
                 ) : (

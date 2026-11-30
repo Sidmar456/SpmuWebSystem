@@ -1,7 +1,7 @@
 import { Plus } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, buttonClass, Card, EmptyState, formatDateTime, Input, Pagination, StatusBadge, Spinner } from '../../components/ui';
+import { Alert, buttonClass, Card, EmptyState, formatDateTime, Input, ModalLink, Pagination, Spinner, StatusBadge } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 
@@ -35,7 +35,7 @@ export default function RequestList() {
     }, [search]);
 
     const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== ''));
-    const { data, error, loading } = useApi('/requests', params);
+    const { data, error, loading } = useApi('/requests', params, { live: true });
     const filtered = filters.search || filters.status;
 
     return (
@@ -44,13 +44,13 @@ export default function RequestList() {
                 <div>
                     <h1 className="text-xl font-semibold text-slate-900">{isAdmin ? 'Item requests' : 'My requests'}</h1>
                     <p className="text-sm text-slate-600">
-                        {isAdmin ? 'Approve, reject and issue requisitions (RIS).' : 'Requisition and issue slips you have submitted.'}
+                        {isAdmin ? 'Review, approve, then issue at the counter. Search a claim code to find a request.' : 'Track your requests. Approved ones show a claim code.'}
                     </p>
                 </div>
-                <Link to="/requests/new" className={buttonClass('primary')}>
+                <ModalLink to="/requests/new" className={buttonClass('primary')}>
                     <Plus size={18} weight="bold" aria-hidden="true" />
-                    New request
-                </Link>
+                    {isAdmin ? 'New walk-in request' : 'New request'}
+                </ModalLink>
             </div>
 
             <Card>
@@ -105,9 +105,9 @@ export default function RequestList() {
                                 Clear filters
                             </button>
                         ) : (
-                            <Link to="/requests/new" className="font-medium text-brand underline underline-offset-2">
+                            <ModalLink to="/requests/new" className="font-medium text-brand underline underline-offset-2">
                                 Make your first request
-                            </Link>
+                            </ModalLink>
                         )}
                     </EmptyState>
                 ) : (
@@ -132,11 +132,11 @@ export default function RequestList() {
                                                         {r.request_no}
                                                     </Link>
                                                     <p className="line-clamp-2 text-xs text-slate-500">{r.purpose}</p>
-                                                    {isAdmin && <p className="text-xs text-slate-500 sm:hidden">{r.user?.name}</p>}
+                                                    {isAdmin && <p className="text-xs text-slate-500 sm:hidden">{r.requester_name || r.user?.name}</p>}
                                                 </td>
                                                 {isAdmin && (
                                                     <td className="hidden px-4 py-3 sm:table-cell">
-                                                        {r.user?.name}
+                                                        {r.requester_name ? `${r.requester_name} (walk-in)` : r.user?.name}
                                                         {r.office && <p className="text-xs text-slate-500">{r.office}</p>}
                                                     </td>
                                                 )}

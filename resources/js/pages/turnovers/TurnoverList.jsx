@@ -1,6 +1,6 @@
 import { ArrowUUpLeft, Certificate, MagnifyingGlass } from '@phosphor-icons/react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, buttonClass, Card, EmptyState, formatDateTime, Pagination, Spinner, StatusBadge } from '../../components/ui';
+import { Alert, buttonClass, Card, EmptyState, formatDateTime, ModalLink, Pagination, Spinner, StatusBadge } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { CONDITIONS, TURNOVER_STATUS } from './labels';
@@ -24,14 +24,14 @@ export default function TurnoverList() {
     }
 
     const params = Object.fromEntries(Object.entries({ status, page }).filter(([, v]) => v !== ''));
-    const { data, error, loading } = useApi('/turnovers', params);
+    const { data, error, loading } = useApi('/turnovers', params, { live: true });
 
     return (
         <div className="space-y-4">
             <div>
                 <h1 className="text-xl font-semibold text-slate-900">{isAdmin ? 'Property turnovers' : 'My property'}</h1>
                 <p className="text-sm text-slate-600">
-                    {isAdmin ? 'Receive returned property at the counter, then accept it (the person is cleared) or not accept it (PRS).' : 'Property issued to you, and the items you have returned (PRS).'}
+                    {isAdmin ? 'Check returned items at the counter, then accept or not accept them.' : 'Property under your name, and the items you returned.'}
                 </p>
             </div>
 
@@ -171,15 +171,15 @@ function Holdings() {
                                         </p>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <Link to={`/inspections/new?line=${line.id}`} className={buttonClass('ghost')} aria-label={`Request inspection of ${line.item.name}`}>
+                                        <ModalLink to={`/inspections/new?line=${line.id}`} className={buttonClass('ghost')} aria-label={`Request inspection of ${line.item.name}`}>
                                             <MagnifyingGlass size={18} aria-hidden="true" />
                                             Request inspection
-                                        </Link>
+                                        </ModalLink>
                                         {line.turnable_quantity > 0 ? (
-                                            <Link to={`/turnovers/new?line=${line.id}`} className={buttonClass('secondary')} aria-label={`Turn over ${line.item.name}`}>
+                                            <ModalLink to={`/turnovers/new?line=${line.id}`} className={buttonClass('secondary')} aria-label={`Turn over ${line.item.name}`}>
                                                 <ArrowUUpLeft size={18} aria-hidden="true" />
                                                 Turn over
-                                            </Link>
+                                            </ModalLink>
                                         ) : (
                                             <span className="text-sm text-slate-500">Turnover pending</span>
                                         )}

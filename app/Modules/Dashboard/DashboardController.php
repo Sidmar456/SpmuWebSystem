@@ -47,7 +47,26 @@ class DashboardController
             'low_stock_items' => Item::lowStock()->orderBy('quantity')->limit(10)
                 ->get(['id', 'stock_no', 'name', 'unit', 'quantity', 'reorder_level']),
             'recent_movements' => StockMovement::with(['item:id,name,unit', 'user:id,name'])->latest('id')->limit(10)->get(),
+            'weekly' => self::weekly(),
         ]);
+    }
+
+    /** Units in and out per day for the last 7 days, oldest first, for the dashboard chart. */
+    public static function weekly(): array
+    {
+        $days = StockMovement::where('created_at', '>=', today()->subDays(6))->get(['quantity', 'created_at'])
+            ->groupBy(fn (StockMovement $m) => $m->created_at->toDateString());
+
+        return collect(range(6, 0))->map(function (int $ago) use ($days) {
+            $date = today()->subDays($ago)->toDateString();
+            $moves = $days->get($date, collect());
+
+            return [
+                'date' => $date,
+                'in' => (int) $moves->where('quantity', '>', 0)->sum('quantity'),
+                'out' => (int) -$moves->where('quantity', '<', 0)->sum('quantity'),
+            ];
+        })->all();
     }
 
     /** Requested (needs a date) or scheduled (needs the report). */

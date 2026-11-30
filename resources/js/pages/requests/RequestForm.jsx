@@ -1,12 +1,20 @@
-import { Plus, Trash } from '@phosphor-icons/react';
+import { Plus, Trash, UserPlus, WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, BackLink, Button, Card, EmptyState, ErrorSummary, Input, StockBadge } from '../../components/ui';
 import { api, formErrors } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
+
+// Supply Office requests are for walk-ins. Card title once the admin has chosen how to file it.
+const REQUESTER_TITLES = { walk_in: 'Walk-in requester (no account)', new_account: 'New account for the requester' };
 
 export default function RequestForm() {
     const navigate = useNavigate();
+    const { isAdmin } = useAuth();
+    // Personnel file for themselves; the Supply Office first chooses walk-in or new account (null until then).
+    const [requester, setRequester] = useState(isAdmin ? null : 'self');
+    const [person, setPerson] = useState({ name: '', office: '', email: '' });
     const [purpose, setPurpose] = useState('');
     const [lines, setLines] = useState([]); // [{ item, quantity }]
     const [search, setSearch] = useState('');
@@ -22,7 +30,9 @@ export default function RequestForm() {
         return () => clearTimeout(timer);
     }, [search]);
 
-    const results = useApi(query ? '/items' : null, { search: query });
+    // Walk-ins without an account get consumables only, so property never shows in their search.
+    const walkIn = requester === 'walk_in';
+    const results = useApi(query ? '/items' : null, { search: query, ...(walkIn && { type: 'consumable' }) });
 
     // "Request" on an item card opens this form with ?item=<id> already in the list.
     const [searchParams] = useSearchParams();
@@ -58,7 +68,13 @@ export default function RequestForm() {
 
     const setQuantity = (index) => (e) => setLines(lines.map((line, i) => (i === index ? { ...line, quantity: e.target.value } : line)));
 
-    const labels = { purpose: 'Purpose', lines: 'Items' };
+    const labels = { purpose: 'Purpose', lines: 'Items', requester_name: 'Name', requester_office: 'Office', requester_email: 'Email' };
+    const setField = (key) => (e) => setPerson({ ...person, [key]: e.target.value });
+    function choose(value) {
+        setRequester(value);
+        setErrors({});
+        setFocusTarget('requester_name');
+    }
     lines.forEach(({ item }, i) => {
         labels[`lines.${i}.quantity`] = `Quantity of ${item.name}`;
         labels[`lines.${i}.item_id`] = item.name;
@@ -73,12 +89,21 @@ export default function RequestForm() {
             const res = await api.post('/requests', {
                 purpose,
                 lines: lines.map(({ item, quantity }) => ({ item_id: item.id, quantity: Number(quantity) })),
+                ...(requester !== 'self' && {
+                    requester,
+                    requester_name: person.name,
+                    requester_office: person.office,
+                    ...(requester === 'new_account' && { requester_email: person.email }),
+                }),
             });
-            navigate(`/requests/${res.data.request.id}`, {
-                state: { notice: 'Request submitted. You will get a notification when the Supply Office decides.' },
-            });
+            const notice = {
+                self: 'Request submitted. You will get a notification when the Supply Office decides.',
+                walk_in: 'Walk-in request saved. Approve and issue it when ready.',
+                new_account: `Account created and request saved. ${person.name} was emailed a link to set a password.`,
+            }[requester];
+            navigate(`/requests/${res.data.request.id}`, { state: { notice } });
         } catch (error) {
-            const result = formErrors(error, ['purpose', 'lines']);
+            const result = formErrors(error, ['purpose', 'lines', 'requester_name', 'requester_office', 'requester_email']);
             setErrors(result.errors);
             setMessage(result.message);
         } finally {
@@ -93,19 +118,39 @@ export default function RequestForm() {
         <div className="space-y-4">
             <div>
                 <BackLink to="/requests">Requests</BackLink>
-                <h1 className="mt-1 text-xl font-semibold text-slate-900">New request</h1>
-                <p className="text-sm text-slate-600">
-                    Requisition and Issue Slip (RIS). Claim the items at the Supply Office once approved. Not in stock, or not enough?{' '}
-                    <Link to="/inquiries/new" className="font-medium text-brand underline underline-offset-2">
-                        Ask for availability
-                    </Link>
-                    .
-                </p>
+                <h1 className="mt-1 text-xl font-semibold text-slate-900 in-[dialog]:hidden">New request</h1>
+                {!isAdmin && <p className="text-sm text-slate-600">Once approved, claim the items at the Supply Office with your claim code.</p>}
             </div>
 
+            {requester === null ? (
+                <NoAccountWarning onChoose={choose} property={lines.find((l) => l.item.type === 'property')?.item.name} />
+            ) : (
             <form ref={formRef} onSubmit={submit} className="space-y-4" noValidate>
                 <Alert>{message}</Alert>
                 <ErrorSummary errors={errors} labels={labels} />
+
+                {isAdmin && (
+                    <Card
+                        title={REQUESTER_TITLES[requester]}
+                        actions={
+                            <Button variant="ghost" onClick={() => setRequester(null)}>
+                                Change
+                            </Button>
+                        }
+                    >
+                        {requester === 'walk_in' && <p className="mb-3 text-sm text-slate-600">Consumables only. Property items are refused without an account.</p>}
+                        {requester === 'new_account' && <p className="mb-3 text-sm text-slate-600">The account is created when you submit. They get an email to set a password.</p>}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <Input label="Name" name="requester_name" required maxLength={255} autoComplete="off" value={person.name} onChange={setField('name')} error={errors.requester_name} />
+                            <Input label="Office" name="requester_office" required maxLength={255} autoComplete="off" value={person.office} onChange={setField('office')} error={errors.requester_office} />
+                            {requester === 'new_account' && (
+                                <div className="sm:col-span-2">
+                                    <Input label="Email" name="requester_email" type="email" required maxLength={255} autoComplete="off" hint="Where the set-password link goes." value={person.email} onChange={setField('email')} error={errors.requester_email} />
+                                </div>
+                            )}
+                        </div>
+                    </Card>
+                )}
 
                 <Card>
                     <Input
@@ -123,7 +168,7 @@ export default function RequestForm() {
                 <Card title="Add items">
                     <div role="search" className="space-y-3">
                         <Input
-                            label="Find an item"
+                            label={walkIn ? "Find a consumable item" : "Find an item"}
                             name="item_search"
                             type="search"
                             autoComplete="off"
@@ -132,7 +177,17 @@ export default function RequestForm() {
                             onChange={(e) => setSearch(e.target.value)}
                         />
                         <p role="status" className="text-sm text-slate-600">
-                            {query && results.data && (results.data.total === 0 ? 'No items found.' : `${results.data.total} found${results.data.total > shown.length ? `, showing the first ${shown.length}` : ''}.`)}
+                            {query && results.data && results.data.total > 0 && `${results.data.total} found${results.data.total > shown.length ? `, showing the first ${shown.length}` : ''}.`}
+                            {query && results.data?.total === 0 && (
+                                <>
+                                    No items found.{' '}
+                                    {!isAdmin && (
+                                        <Link to="/inquiries/new" className="font-medium text-brand underline underline-offset-2">
+                                            Ask for availability
+                                        </Link>
+                                    )}
+                                </>
+                            )}
                         </p>
                         <Alert>{results.error}</Alert>
                         {shown.length > 0 && (
@@ -217,6 +272,37 @@ export default function RequestForm() {
                     </Button>
                 </div>
             </form>
+            )}
         </div>
+    );
+}
+
+/** First step for the Supply Office: the walk-in has no account, so proceed without one or create it first. */
+/** `property`: name of a property item already in the request (opened from its card); walk-in is then not possible. */
+function NoAccountWarning({ onChoose, property }) {
+    return (
+        <section aria-labelledby="no-account-title" className="rounded-xl bg-amber-50 p-5 ring-1 ring-amber-200">
+            <div className="flex gap-3">
+                <WarningCircle size={28} weight="fill" aria-hidden="true" className="shrink-0 text-amber-600" />
+                <div>
+                    <h2 id="no-account-title" className="text-base font-semibold text-amber-950">
+                        This requester has no account yet
+                    </h2>
+                    <p className="mt-1 text-sm text-amber-900">
+                        Walk-in requests are for consumable items only. To request property, create the account first: property goes under the person's name (ICS/PAR) and is turned over later.
+                    </p>
+                </div>
+            </div>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+                <Button variant="secondary" onClick={() => onChoose('new_account')}>
+                    <UserPlus size={18} aria-hidden="true" />
+                    Create account first
+                </Button>
+                <Button disabled={!!property} onClick={() => onChoose('walk_in')}>
+                    Proceed as walk-in
+                </Button>
+            </div>
+            {property && <p className="mt-2 text-right text-sm font-medium text-amber-900">{property} is property, so create the account first.</p>}
+        </section>
     );
 }

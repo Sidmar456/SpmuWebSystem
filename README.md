@@ -155,15 +155,18 @@ This follows the office's "Procurement of goods and services" process.
    | # | Step | Office | Recorded by |
    |---|---|---|---|
    | 1 | TWG verified | TWG | Supply Office; may **Return for corrections** |
-   | 2 | PR series no. assigned | Procurement | Supply Office |
-   | 3 | BAC validated | BAC | Validator; may **Return for corrections** |
-   | 4 | Bid awarded (supplier, amount) | BAC | Validator |
-   | 5 | BURS certified | Budget | Supply Office |
-   | 6 | Funds certified | Accounting | Supply Office |
-   | 7 | Contract approved | Office of the President | Supply Office |
-   | 8 | PO signed by supplier (PO no.) | Procurement | Supply Office |
+   | 2 | PR series no. assigned | Procurement | Supply Office; may return |
+   | 3 | BAC validated: **Shopping (SVP)** or **Public bidding** (one click, dated today) | BAC | Validator; may return |
+   | 4 | Quotations evaluated: at least 3 quotations (SVP) or 1 bid, compared on the AOQ/AOB | Supply Office | Supply Office |
+   | 5 | Award recommended: the lowest total, picked by the system (one click) | BAC | Validator; may return |
+   | 6 | Award approved | Office of the President | Supply Office; **Award not approved** returns the PR |
+   | 7 | Contract prepared | Procurement | Supply Office |
+   | 8 | BURS certified (BURS no.) | Budget | Supply Office |
+   | 9 | Funds certified | Accounting | Supply Office |
+   | 10 | Contract approved | Office of the President | Supply Office |
+   | 11 | PO signed by supplier (PO no.) | Procurement | Supply Office |
 
-   A returned PR goes back to the person with the remarks. They click **Correct and resubmit** (specifications, quantities, costs), and the steps start over from step 1.
+   A returned PR goes back to the person with the remarks. They click **Correct and resubmit** (specifications, quantities, costs), and the steps and quotations start over from step 1.
 4. **Delivery.** When the whole order arrives, the admin clicks **Record delivery** (DR or invoice no., date).
 5. **Inspection and acceptance (IAR).** **Record inspection (IAR)** with the accepted quantity per item; a reason is required for anything not accepted. This creates `IAR-YYYY-NNNN`, which can be printed.
 6. **Stock in and issue.** For each accepted item, the admin picks an existing stock item or creates a new one, then enters who received the items. The items enter stock through the ledger and leave at once on a new RIS for the person.

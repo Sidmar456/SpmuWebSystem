@@ -15,7 +15,6 @@ use App\Modules\Stocks\StockLedger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -35,7 +34,7 @@ class TurnoverController
      */
     public function clearance(Request $request, User $user): JsonResponse
     {
-        abort_unless($this->isAdmin($request->user()) || $request->user()->is($user), 403);
+        abort_unless($request->user()->isAdmin() || $request->user()->is($user), 403);
 
         return response()->json([
             'user' => $user->only('id', 'name', 'email', 'office'),
@@ -68,7 +67,7 @@ class TurnoverController
 
         $turnovers = Turnover::query()
             ->with(['user:id,name,office', 'line.item:id,stock_no,name,unit', 'line.request:id,request_no'])
-            ->when(! $this->isAdmin($request->user()), fn ($q) => $q->where('user_id', $request->user()->id))
+            ->when(! $request->user()->isAdmin(), fn ($q) => $q->where('user_id', $request->user()->id))
             ->when($request->status, fn ($q, $s) => $q->where('status', $s))
             ->when($request->condition, fn ($q, $c) => $q->where('condition', $c))
             // Unserviceable register: items not yet in an IIRUP.
@@ -81,7 +80,7 @@ class TurnoverController
 
     public function show(Request $request, Turnover $turnover): JsonResponse
     {
-        abort_unless($this->isAdmin($request->user()) || $turnover->user_id === $request->user()->id, 403);
+        abort_unless($request->user()->isAdmin() || $turnover->user_id === $request->user()->id, 403);
 
         return response()->json([
             'turnover' => $turnover->load(['user:id,name,email,office', 'line.item', 'line.request:id,request_no,issued_at', 'decider:id,name', 'inspection:id,inspection_no,status,outcome,scheduled_for,inspected_at,created_at', 'iirup:id,iirup_no,status,disposed_on']),
@@ -228,10 +227,5 @@ class TurnoverController
         if ($turnover->status !== TurnoverStatus::Pending) {
             throw ValidationException::withMessages(['status' => "This turnover is already {$turnover->status->value}."]);
         }
-    }
-
-    private function isAdmin(User $user): bool
-    {
-        return Gate::forUser($user)->allows('admin');
     }
 }

@@ -1,28 +1,83 @@
-import { ArrowBendUpLeft, CheckCircle, ClipboardText, HandArrowUp, PencilSimple, Printer, Truck } from '@phosphor-icons/react';
+import { ArrowBendUpLeft, Check, CheckCircle, ClipboardText, Gavel, HandArrowUp, PencilSimple, Printer, Storefront, Trophy, Truck } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Alert, BackLink, Button, buttonClass, Card, Detail, formatDate, formatDateTime, formatPeso, Input, Modal, ProgressSteps, Select, Spinner, StatusBadge, Textarea, today } from '../../components/ui';
+import { Alert, BackLink, Button, buttonClass, Card, ChoiceCard, Detail, formatDate, formatDateTime, formatPeso, Input, Modal, Select, Spinner, StatusBadge, Textarea, today } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
-import { PR_STATUS, PR_STEPS } from './labels';
+import { PR_STATUS, PR_STEPS, PROCUREMENT_MODE } from './labels';
+import Quotations from './Quotations';
 
-
-/** The detail a step recorded (series no., award, PO no.), for the stepper. */
+/** The detail a step recorded (series no., mode, award, BURS no., PO no.), for the board. */
 function stepDetail(record) {
     const d = record.details ?? {};
-    const extra = d.series_no ?? d.po_no ?? (d.awarded_to ? `${d.awarded_to}, ${formatPeso(d.award_amount)}` : null);
+    const extra = d.series_no ?? d.burs_no ?? d.po_no ?? (d.awarded_to ? `${d.awarded_to}, ${formatPeso(d.award_amount)}` : d.mode ? PROCUREMENT_MODE[d.mode]?.[0] : null);
     return [formatDate(record.done_on), extra].filter(Boolean).join(' · ');
+}
+
+// Office columns as in PR.jpg (Cashier left out: payment is not tracked here).
+const LANES = ['End user', 'Supply Office', 'TWG', 'Procurement', 'Budget', 'OP', 'BAC', 'Inspectorate', 'Accounting'];
+
+/** PR.jpg as a board: one column per office, each step numbered in the order it happens. */
+function FlowLanes({ steps }) {
+    const current = steps.findIndex((s) => !s.done);
+    return (
+        <div>
+            <p className="mb-3 text-sm text-slate-700">
+                {current === -1 ? (
+                    `All ${steps.length} steps done`
+                ) : (
+                    <>
+                        Step {current + 1} of {steps.length}: <span className="font-medium text-slate-900">{steps[current].label}</span> ({steps[current].office})
+                    </>
+                )}
+            </p>
+            <div className="-mx-4 overflow-x-auto px-4 pb-2 focus-visible:outline-2 focus-visible:outline-brand" tabIndex={0} role="region" aria-label="Procurement flow by office">
+                <div className="grid min-w-[64rem] grid-cols-9 divide-x divide-slate-200 rounded-md ring-1 ring-slate-300">
+                    {LANES.map((lane) => (
+                        <section key={lane} aria-label={lane} className="min-w-0">
+                            <h3 className="bg-brand px-2 py-2 text-center text-xs font-semibold tracking-wide text-white uppercase first:rounded-tl-md">{lane}</h3>
+                            <ul className="space-y-2 p-2">
+                                {steps.map((s, i) => {
+                                    if (s.office !== lane) return null;
+                                    const state = s.done ? 'done' : i === current ? 'current' : 'upcoming';
+                                    return (
+                                        <li
+                                            key={s.label}
+                                            aria-current={state === 'current' ? 'step' : undefined}
+                                            className={`rounded-lg p-2 text-xs ring-1 ${{ done: 'bg-brand/10 ring-brand/40', current: 'bg-white ring-2 ring-gold shadow-sm', upcoming: 'bg-white/60 ring-slate-200' }[state]}`}
+                                        >
+                                            <p className={`flex items-start gap-1.5 font-medium ${state === 'upcoming' ? 'text-slate-500' : 'text-slate-900'}`}>
+                                                <span className={`flex size-5 shrink-0 items-center justify-center rounded-full text-[0.65rem] font-semibold tabular-nums ${state === 'done' ? 'bg-brand text-white' : 'ring-1 ring-slate-300'}`}>
+                                                    {s.done ? <Check size={11} weight="bold" aria-hidden="true" /> : i + 1}
+                                                </span>
+                                                <span>
+                                                    {s.label}
+                                                    <span className="sr-only"> (step {i + 1}, {{ done: 'completed', current: 'current step', upcoming: 'not started' }[state]})</span>
+                                                </span>
+                                            </p>
+                                            {s.detail && <p className="mt-1 break-words text-slate-500">{s.detail}</p>}
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </section>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
 }
 
 export default function PurchaseRequestDetail() {
     const { id } = useParams();
     const location = useLocation();
     const navigate = useNavigate();
-    const { user } = useAuth();
-    const { data, error, loading, reload } = useApi(`/purchase-requests/${id}`);
+    const { user, isAdmin } = useAuth();
+    const { data, error, loading, reload } = useApi(`/purchase-requests/${id}`, undefined, { live: true });
     const [notice, setNotice] = useState(location.state?.notice ?? '');
     const [dialog, setDialog] = useState(null); // 'record' | 'return' | 'correct' | 'delivery' | 'iar' | 'issue'
+    const validate = useAction([]);
 
     useEffect(() => {
         if (location.state?.notice) navigate(location.pathname, { replace: true, state: null });
@@ -36,10 +91,16 @@ export default function PurchaseRequestDetail() {
     const next = PR_STEPS.find(([step]) => step === data.next_step);
     const mine = next && next[2] === user.role;
     const owner = pr.user.id === user.id;
-    const isAdmin = user.role === 'admin';
     const issued = pr.status === 'issued';
     // From the IAR on, accepted quantities are known.
     const inspected = pr.status === 'inspected' || issued;
+    const mode = records.bac_validated?.details?.mode;
+    const quoting = data.next_step === 'quotes_evaluated';
+    const lowest = pr.quotations[0];
+    const tooFewQuotes = quoting && pr.quotations.length < (mode === 'bidding' ? 1 : 3);
+    // The President's "not approved" sends the PR back like any other return.
+    const returnLabel = next?.[0] === 'award_approved' ? 'Award not approved' : 'Return for corrections';
+    const bacStep = (body, message) => validate.run(`/purchase-requests/${pr.id}/steps`, { step: next[0], ...body }, () => done(message));
 
     function done(message) {
         setDialog(null);
@@ -66,11 +127,30 @@ export default function PurchaseRequestDetail() {
                     {mine && next[4] && (
                         <Button variant="secondary" onClick={() => setDialog('return')}>
                             <ArrowBendUpLeft size={18} aria-hidden="true" />
-                            Return for corrections
+                            {returnLabel}
                         </Button>
                     )}
-                    {mine && (
-                        <Button onClick={() => setDialog('record')}>
+                    {/* BAC checks the PR and validates in one click, choosing how it is procured; the server dates it today. */}
+                    {mine && next[0] === 'bac_validated' && (
+                        <>
+                            <Button variant="secondary" disabled={validate.busy} onClick={() => bacStep({ mode: 'bidding' }, 'Validated for public bidding. The Supply Office enters the bids.')}>
+                                <Gavel size={18} aria-hidden="true" />
+                                Validate · Public bidding
+                            </Button>
+                            <Button disabled={validate.busy} onClick={() => bacStep({ mode: 'svp' }, 'Validated for shopping. The Supply Office collects at least 3 quotations.')}>
+                                <Storefront size={18} aria-hidden="true" />
+                                Validate · Shopping (SVP)
+                            </Button>
+                        </>
+                    )}
+                    {mine && next[0] === 'award_recommended' && lowest && (
+                        <Button disabled={validate.busy} onClick={() => bacStep({}, `Award to ${lowest.supplier.name} recommended to the President.`)}>
+                            <Trophy size={18} aria-hidden="true" />
+                            Recommend {lowest.supplier.name} · {formatPeso(lowest.total)}
+                        </Button>
+                    )}
+                    {mine && next[2] !== 'validator' && (
+                        <Button disabled={tooFewQuotes} title={tooFewQuotes ? 'Add more quotations first' : undefined} onClick={() => setDialog('record')}>
                             <CheckCircle size={18} aria-hidden="true" />
                             Record: {next[1]}
                         </Button>
@@ -121,6 +201,7 @@ export default function PurchaseRequestDetail() {
             </div>
 
             <Alert kind="success">{notice}</Alert>
+            <Alert>{validate.message}</Alert>
             {pr.status === 'returned' && (
                 <Alert>
                     Returned for corrections at "{PR_STEPS.find(([s]) => s === pr.returned_at_step)?.[1]}": {pr.returned_remarks}
@@ -132,20 +213,29 @@ export default function PurchaseRequestDetail() {
                     Waiting for: {next[1]} ({next[2] === 'validator' ? 'BAC' : 'Supply Office records it'}).
                 </p>
             )}
+            {mine && tooFewQuotes && (
+                <p className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-900 ring-1 ring-blue-200">
+                    Add {mode === 'bidding' ? 'at least one bid' : `${3 - pr.quotations.length} more quotation${3 - pr.quotations.length === 1 ? '' : 's'}`} below, then record "{next[1]}" to close the abstract.
+                </p>
+            )}
 
             {pr.status !== 'returned' && (
-                <Card title="Progress">
-                    <ProgressSteps
-                        label="Purchase request progress"
+                <Card title="Procurement flow">
+                    <FlowLanes
                         steps={[
-                            { label: 'Submitted', done: true, detail: formatDateTime(pr.created_at) },
-                            ...PR_STEPS.map(([step, label]) => ({ label, done: !!records[step], detail: records[step] ? stepDetail(records[step]) : '' })),
-                            { label: 'Delivered', done: !!pr.delivered_on, detail: pr.delivered_on ? `${formatDate(pr.delivered_on)} · ${pr.delivery_ref}` : '' },
-                            { label: 'Inspected (IAR)', done: inspected, detail: inspected ? `${pr.iar_no} · ${formatDate(pr.inspected_on)}` : '' },
-                            { label: 'Issued', done: issued, detail: issued ? [pr.item_request?.request_no, pr.ics_no, pr.par_no].filter(Boolean).join(' · ') : '' },
+                            { label: 'PR submitted', office: 'End user', done: true, detail: formatDateTime(pr.created_at) },
+                            ...PR_STEPS.map(([step, label, , , , office]) => ({ label, office, done: !!records[step], detail: records[step] ? stepDetail(records[step]) : '' })),
+                            { label: 'Delivered', office: 'Supply Office', done: !!pr.delivered_on, detail: pr.delivered_on ? `${formatDate(pr.delivered_on)} · ${pr.delivery_ref}` : '' },
+                            { label: 'Inspected (IAR)', office: 'Inspectorate', done: inspected, detail: inspected ? `${pr.iar_no} · ${formatDate(pr.inspected_on)}` : '' },
+                            { label: 'Issued (RIS/ICS/PAR)', office: 'Supply Office', done: issued, detail: issued ? [pr.item_request?.request_no, pr.ics_no, pr.par_no].filter(Boolean).join(' · ') : '' },
                         ]}
                     />
                 </Card>
+            )}
+
+            {/* PRs awarded before quotations were tracked have none: no empty abstract for them. */}
+            {mode && pr.status !== 'returned' && (quoting || pr.quotations.length > 0) && (
+                <Quotations pr={pr} mode={mode} open={quoting} canEdit={isAdmin} winnerId={pr.quotations.find((q) => q.supplier_id === records.award_recommended?.details?.supplier_id)?.id} onChanged={reload} />
             )}
 
             <Card>
@@ -231,7 +321,7 @@ export default function PurchaseRequestDetail() {
 
             <Modal
                 open={dialog !== null}
-                title={{ record: `Record: ${next?.[1]}`, return: `Return ${pr.pr_no}`, correct: `Correct ${pr.pr_no}`, delivery: `Delivery for ${pr.pr_no}`, iar: `Inspection and acceptance of ${pr.pr_no}`, issue: `Stock in and issue ${pr.pr_no}` }[dialog] ?? ''}
+                title={{ record: `Record: ${next?.[1]}`, return: next?.[0] === 'award_approved' ? `Award not approved: ${pr.pr_no}` : `Return ${pr.pr_no}`, correct: `Correct ${pr.pr_no}`, delivery: `Delivery for ${pr.pr_no}`, iar: `Inspection and acceptance of ${pr.pr_no}`, issue: `Stock in and issue ${pr.pr_no}` }[dialog] ?? ''}
                 onClose={() => setDialog(null)}
                 wide={['correct', 'iar', 'issue'].includes(dialog)}
             >
@@ -472,26 +562,19 @@ function ItemPicker({ name, value, onChange, error }) {
             <ul className="max-h-56 space-y-1 overflow-y-auto">
                 {items.map((item) => (
                     <li key={item.id}>
-                        <label
-                            className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 text-sm ring-1 transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-brand ${
-                                String(value) === String(item.id) ? 'bg-brand/10 ring-brand' : 'bg-white ring-slate-300 hover:bg-slate-50'
-                            }`}
+                        <ChoiceCard
+                            name={name}
+                            checked={String(value) === String(item.id)}
+                            onChange={() => {
+                                setChosen(item);
+                                onChange(String(item.id));
+                            }}
                         >
-                            <input
-                                type="radio"
-                                name={name}
-                                checked={String(value) === String(item.id)}
-                                onChange={() => {
-                                    setChosen(item);
-                                    onChange(String(item.id));
-                                }}
-                                className="size-4 accent-brand"
-                            />
                             <span className="min-w-0">
                                 {item.name} <span className="font-mono text-xs text-slate-500">{item.stock_no}</span>
                                 <span className="block text-xs text-slate-500">{item.type}</span>
                             </span>
-                        </label>
+                        </ChoiceCard>
                     </li>
                 ))}
                 {data && items.length === 0 && <li className="text-sm text-slate-600">No stock item matches. Use New stock item instead.</li>}
@@ -552,15 +635,7 @@ function IssueForm({ pr, threshold, onDone }) {
                                         ['new', 'New stock item'],
                                         ['existing', 'Existing item'],
                                     ].map(([mode, label]) => (
-                                        <label
-                                            key={mode}
-                                            className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-3 text-sm ring-1 transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-brand ${
-                                                r.mode === mode ? 'bg-brand/10 ring-brand' : 'bg-white ring-slate-300 hover:bg-slate-50'
-                                            }`}
-                                        >
-                                            <input type="radio" name={`mode-${l.id}`} checked={r.mode === mode} onChange={() => set(l.id, { mode })} className="size-4 accent-brand" />
-                                            {label}
-                                        </label>
+                                        <ChoiceCard key={mode} name={`mode-${l.id}`} checked={r.mode === mode} onChange={() => set(l.id, { mode })} label={label} />
                                     ))}
                                 </div>
                             </fieldset>
@@ -583,7 +658,7 @@ function IssueForm({ pr, threshold, onDone }) {
                 })}
             </ol>
             <Input label="Received by" name="received_by" required maxLength={255} hint="The person who takes the items at the counter." value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)} error={errors.received_by} />
-            <p className="text-sm text-slate-600">This stocks in and issues every item at once, and cannot be undone.</p>
+            <p className="text-sm text-slate-600">This cannot be undone.</p>
             <div className="flex justify-end">
                 <Button type="submit" disabled={busy || !receivedBy.trim()}>
                     {busy ? 'Issuing…' : 'Stock in and issue'}

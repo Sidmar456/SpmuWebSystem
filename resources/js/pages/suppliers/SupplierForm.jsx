@@ -48,7 +48,7 @@ export default function SupplierForm() {
         <div className="space-y-4">
             <div>
                 <BackLink to={id ? `/suppliers/${id}` : '/suppliers'}>{id ? 'Supplier details' : 'Suppliers'}</BackLink>
-                <h1 className="mt-1 text-xl font-semibold text-slate-900">{id ? `Edit ${existing.data.supplier.name}` : 'Add supplier'}</h1>
+                <h1 className="mt-1 text-xl font-semibold text-slate-900 in-[dialog]:hidden">{id ? `Edit ${existing.data.supplier.name}` : 'Add supplier'}</h1>
             </div>
             <Card>
                 <form ref={formRef} onSubmit={submit} className="space-y-4" noValidate>

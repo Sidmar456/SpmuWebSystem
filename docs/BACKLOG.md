@@ -87,6 +87,7 @@ Checked against the code on 25 Nov 2026 (branch `laravel-rewrite`). Update this 
 | S10.4 | Delivery, inspection request and IAR | Done |
 | S10.5 | Accept delivered items into stock and issue | Done |
 | S10.6 | ICS and PAR slips | Done |
+| S10.7 | Mode of procurement, quotations (AOQ) and award to the President | Done |
 | S6.6 | Dashboard and reminder for inspections, inquiries and PRs | Done |
 | S0.7 | Design documents cover E9 and E10 | Done |
 
@@ -236,6 +237,7 @@ Source: the office's "Procurement of goods and services" flow (`END USER.docx`, 
 **S10.4 Delivery and IAR** `procurement` `admin` **M** — Done. On a PR with a signed PO: **Record delivery** (full delivery, DR or invoice no., date), then **Record inspection (IAR)** with the accepted quantity per line (a reason is required when anything is not accepted). `IAR-YYYY-NNNN`, printable. Status `ordered` then `delivered` then `inspected`. Replacement deliveries for non-accepted items stay on paper.
 **S10.5 Accept into stock and issue** `procurement` `admin` **S** — Done. **Stock in and issue** on an inspected PR: each accepted line maps to an existing stock item or a new one; stock goes in through the ledger (ref IAR no.) and straight out on a new RIS for the end user, already issued. PR status `issued`. Issued property shows in the person's care, so it can be turned over later.
 **S10.6 ICS and PAR slips** `procurement` `admin` **S** — Done. At issue, property lines below `SPMU_PAR_THRESHOLD` (default 50,000, `config/spmu.php`) get an ICS no., at or above it a PAR no., by the PR unit cost. Printable ICS and PAR.
+**S10.7 Quotations and award** `procurement` `both` **M** — Done. Adapted from the UP procurement manual. The BAC validates in one click choosing Shopping (SVP) or Public bidding. The Supply Office enters supplier quotations or bids (a unit price for every line); the Abstract of Quotations/Bids compares them and prints. Closing it needs 3 quotations (SVP) or 1 bid. The BAC recommends the lowest total in one click; the Supply Office records the President's approval, or returns the PR when not approved. New steps: contract prepared (Procurement) and the BURS no. on BURS certified. The PR list shows how many days a PR has waited, red after 7.
 
 ## Additions after M10
 

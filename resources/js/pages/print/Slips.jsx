@@ -1,6 +1,7 @@
 import { Printer } from "@phosphor-icons/react";
 import { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
+import { claimCode } from "../requests/claimCode";
 import { Alert, buttonClass, formatPeso, Spinner } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
 import { useApi } from "../../lib/useApi";
@@ -147,6 +148,7 @@ export function RequestSlip() {
                 ["Purpose", r.purpose],
                 ["Status", <span className="capitalize">{r.status}</span>],
             ]}
+            note={r.status === "approved" && `Claim code: ${claimCode(r)}`}
             columns={[
                 ["Stock no."],
                 ["Unit"],
@@ -164,7 +166,7 @@ export function RequestSlip() {
                 l.quantity_issued || "",
             ])}
             signatures={[
-                ["Requested by", r.user.name, r.created_at],
+                ["Requested by", r.requester_name || r.user.name, r.created_at],
                 [
                     "Approved by",
                     r.status === "rejected" ? "" : r.decider?.name,
@@ -364,35 +366,215 @@ export function InquirySlip() {
 }
 
 /** Purchase Request (PR). The PR series no. prints once Procurement's step is recorded. */
+/** Blank lines keep the form's look when a PR has few items. */
+const PR_FORM_ROWS = 15;
+const cell = "border border-black px-1.5 py-1";
+const SIGN_ROWS = ["Signature", "Printed name", "Designation", "Date"];
+
+/** The ZPPSU Purchase Request form (ZPPSU-CME-SO-018), filled from the PR. */
 export function PurchaseRequestSlip() {
+    const { id } = useParams();
+    const { data, error, loading } = useApi(`/purchase-requests/${id}`);
+    const pr = data?.purchase_request;
+    // The tab title becomes the default PDF file name when saving the print.
+    useEffect(() => {
+        if (!pr) return;
+        const previous = document.title;
+        document.title = `${pr.pr_no} · E-Supply ZPPSU`;
+        return () => {
+            document.title = previous;
+        };
+    }, [pr?.pr_no]);
+    if (loading && !data) return <Spinner />;
+    if (error) return <Alert>{error}</Alert>;
+    const total = pr.lines.reduce((sum, l) => sum + l.quantity * Number(l.unit_cost), 0);
+    const series = pr.steps.find((s) => s.step === "series_assigned");
+    const twg = pr.steps.find((s) => s.step === "twg_verified");
+    const blanks = Math.max(0, PR_FORM_ROWS - pr.lines.length);
+    // [box, printed name, date] for the top row of signature boxes.
+    const sign = [
+        ["Requested by", pr.user.name, pr.created_at],
+        ["Recommending approval", "", null],
+        ["Approved by", "", null],
+    ];
+
+    return (
+        <div className="min-h-dvh bg-slate-100 p-4 print:bg-white print:p-0">
+            <div className="mx-auto mb-4 flex max-w-3xl flex-wrap justify-between gap-2 print:hidden">
+                <Link to={`/purchase-requests/${pr.id}`} className={buttonClass("secondary")}>
+                    Back
+                </Link>
+                <button type="button" onClick={() => window.print()} className={buttonClass("primary")}>
+                    <Printer size={18} aria-hidden="true" />
+                    Print
+                </button>
+            </div>
+
+            {/* Scrolls on a phone screen only; paper is wide enough. */}
+            <main className="mx-auto max-w-3xl overflow-x-auto bg-white p-4 text-xs text-black shadow sm:p-8 print:max-w-none print:overflow-visible print:p-0 print:shadow-none">
+                <div className="min-w-[40rem] border border-black">
+                    <header className="relative border-b border-black px-2 pt-1 pb-3">
+                        <p className="font-mono text-[0.65rem] font-semibold">ZPPSU-CME-SO-018</p>
+                        <div className="absolute top-1 right-2 space-y-0.5 text-right">
+                            <p>Quotation No. ____________</p>
+                            <p>Date: ____________</p>
+                            <p>Page 1 of 1 page</p>
+                        </div>
+                        <div className="mt-6 text-center">
+                            <h1 className="text-lg font-bold tracking-widest uppercase">Purchase Request</h1>
+                            <p className="text-sm">Zamboanga Peninsula Polytechnic State University</p>
+                            <p className="text-[0.65rem]">Zamboanga City</p>
+                        </div>
+                    </header>
+
+                    <div className="grid grid-cols-[1fr_1fr_12rem] gap-x-3 gap-y-1 border-b border-black px-2 py-1.5">
+                        <p>
+                            Department: <span className="font-semibold">{pr.office}</span>
+                        </p>
+                        <p>
+                            PR No.: <span className="font-mono font-semibold">{series?.details?.series_no ?? ""}</span>
+                        </p>
+                        <p>Date: {date(pr.created_at)}</p>
+                        <p>Section: ________________</p>
+                        <p>Responsibility center code: ________</p>
+                        <p>Date: {date(series?.done_on) || "________"}</p>
+                    </div>
+
+                    <table className="w-full border-collapse">
+                        <thead>
+                            <tr className="text-[0.65rem] uppercase">
+                                <th scope="col" className={`${cell} w-20 border-l-0 font-medium`}>Stock / Property No.</th>
+                                <th scope="col" className={`${cell} w-14 font-medium`}>Unit</th>
+                                <th scope="col" className={`${cell} font-medium`}>Item description</th>
+                                <th scope="col" className={`${cell} w-12 font-medium`}>Qty</th>
+                                <th scope="col" className={`${cell} w-24 font-medium`}>Unit cost</th>
+                                <th scope="col" className={`${cell} w-28 border-r-0 font-medium`}>Total cost</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {pr.lines.map((l, i) => (
+                                <tr key={l.id} className="align-top">
+                                    <td className={`${cell} border-y-0 border-l-0 text-center`}>{i + 1}</td>
+                                    <td className={`${cell} border-y-0`}>{l.unit}</td>
+                                    <td className={`${cell} border-y-0 whitespace-pre-line`}>{l.description}</td>
+                                    <td className={`${cell} border-y-0 text-right tabular-nums`}>{l.quantity}</td>
+                                    <td className={`${cell} border-y-0 text-right tabular-nums`}>{formatPeso(l.unit_cost)}</td>
+                                    <td className={`${cell} border-y-0 border-r-0 text-right tabular-nums`}>{formatPeso(l.quantity * Number(l.unit_cost))}</td>
+                                </tr>
+                            ))}
+                            {Array.from({ length: blanks }, (_, i) => (
+                                <tr key={`blank-${i}`} aria-hidden="true">
+                                    {[0, 1, 2, 3, 4, 5].map((j) => (
+                                        <td key={j} className={`${cell} h-6 border-y-0 ${j === 0 ? "border-l-0" : ""} ${j === 5 ? "border-r-0" : ""}`} />
+                                    ))}
+                                </tr>
+                            ))}
+                            <tr>
+                                <th scope="row" colSpan={5} className={`${cell} border-l-0 text-right`}>
+                                    Total
+                                </th>
+                                <td className={`${cell} border-r-0 text-right font-semibold tabular-nums`}>{formatPeso(total)}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <p className="border-b border-black px-2 py-1.5">
+                        Purpose: <span className="font-semibold">{pr.purpose}</span>
+                    </p>
+
+                    <table className="w-full table-fixed border-collapse break-inside-avoid">
+                        <colgroup>
+                            <col className="w-24" />
+                            <col />
+                            <col />
+                            <col />
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <td className="border-b border-black" />
+                                {sign.map(([box]) => (
+                                    <th key={box} scope="col" className="border-b border-l border-black px-1.5 py-1 text-left font-normal">
+                                        {box}:
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {SIGN_ROWS.map((row) => (
+                                <tr key={row}>
+                                    <th scope="row" className="h-6 border-b border-black px-1.5 text-left text-[0.65rem] font-normal">
+                                        {row}:
+                                    </th>
+                                    {sign.map(([box, name, when]) => (
+                                        <td key={box} className="border-b border-l border-black px-1.5 text-center">
+                                            {row === "Printed name" ? name : row === "Date" ? date(when) : ""}
+                                        </td>
+                                    ))}
+                                </tr>
+                            ))}
+                            <tr>
+                                <td className="border-b border-black" />
+                                <th scope="col" className="border-b border-l border-black px-1.5 py-1 text-left font-normal">
+                                    Checked by (TWG):
+                                </th>
+                                <td rowSpan={SIGN_ROWS.length + 1} className="border-l border-black" />
+                                <td rowSpan={SIGN_ROWS.length + 1} className="border-l border-black" />
+                            </tr>
+                            {SIGN_ROWS.map((row, i) => (
+                                <tr key={`checked-${row}`}>
+                                    <th scope="row" className={`h-6 px-1.5 text-left text-[0.65rem] font-normal ${i < SIGN_ROWS.length - 1 ? "border-b border-black" : ""}`}>
+                                        {row}:
+                                    </th>
+                                    <td className={`border-l border-black px-1.5 text-center ${i < SIGN_ROWS.length - 1 ? "border-b" : ""}`}>{row === "Date" ? date(twg?.done_on) : ""}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+                <p className="mt-1 text-[0.65rem] text-slate-600">System ref. {pr.pr_no}</p>
+            </main>
+        </div>
+    );
+}
+
+/** Abstract of Quotations (shopping) or of Bids: every supplier's unit price per item, totals, and the lowest. */
+export function AoqSlip() {
     const { id } = useParams();
     const { data, error, loading } = useApi(`/purchase-requests/${id}`);
     if (loading && !data) return <Spinner />;
     if (error) return <Alert>{error}</Alert>;
     const pr = data.purchase_request;
-    const total = pr.lines.reduce((sum, l) => sum + l.quantity * Number(l.unit_cost), 0);
+    const step = (name) => pr.steps.find((s) => s.step === name);
+    const bidding = step("bac_validated")?.details?.mode === "bidding";
+    const quotes = pr.quotations;
+    const recommended = step("award_recommended");
 
     return (
         <Slip
-            title="Purchase Request"
-            number={pr.pr_no}
+            title={bidding ? "Abstract of Bids" : "Abstract of Quotations"}
+            number={`${pr.pr_no}-${bidding ? "AOB" : "AOQ"}`}
             backTo={`/purchase-requests/${pr.id}`}
             fields={[
-                ["Office", pr.office],
-                ["Date", date(pr.created_at)],
-                ["Based on", pr.inquiry?.inquiry_no ?? pr.inspection?.inspection_no],
-                ["PR series no.", pr.steps.find((s) => s.step === "series_assigned")?.details?.series_no ?? ""],
+                ["PR no.", `${pr.pr_no}${step("series_assigned")?.details?.series_no ? ` (${step("series_assigned").details.series_no})` : ""}`],
+                ["End user", `${pr.user.name}, ${pr.office}`],
+                ["Purpose", pr.purpose],
+                ["Mode of procurement", bidding ? "Public bidding" : "Shopping (small value procurement)"],
             ]}
-            note={`Purpose: ${pr.purpose}`}
-            columns={[["Unit"], ["Item description"], ["Quantity", "right"], ["Est. unit cost", "right"], ["Est. total cost", "right"]]}
+            note={
+                quotes[0] &&
+                `Lowest complete ${bidding ? "bid" : "quotation"}: ${quotes[0].supplier.name}, ${formatPeso(quotes[0].total)}.` +
+                    (recommended ? ` Recommended for award by the BAC on ${date(recommended.done_on)}.` : "")
+            }
+            columns={[["Item"], ["Qty", "right"], ["ABC / unit", "right"], ...quotes.map((q) => [q.supplier.name, "right"])]}
             rows={[
-                ...pr.lines.map((l) => [l.unit, l.description, l.quantity, formatPeso(l.unit_cost), formatPeso(l.quantity * Number(l.unit_cost))]),
-                ["", "Total", "", "", formatPeso(total)],
+                ...pr.lines.map((l) => [`${l.description} (${l.unit})`, l.quantity, formatPeso(l.unit_cost), ...quotes.map((q) => formatPeso(q.prices[l.id]))]),
+                ["Total", "", formatPeso(pr.lines.reduce((sum, l) => sum + l.quantity * Number(l.unit_cost), 0)), ...quotes.map((q) => formatPeso(q.total))],
             ]}
             signatures={[
-                ["Requested by", pr.user.name, pr.created_at],
-                ["Verified by (TWG)", "", null],
-                ["Approved by", "", null],
+                ["Prepared by (Supply Office)", "", step("quotes_evaluated")?.done_on],
+                ["BAC Chairperson", "", recommended?.done_on],
+                ["BAC Member", "", null],
+                ["Approved by (University President)", "", step("award_approved")?.done_on],
             ]}
         />
     );
@@ -413,7 +595,7 @@ export function IarSlip() {
             number={pr.iar_no}
             backTo={`/purchase-requests/${pr.id}`}
             fields={[
-                ["Supplier", step("bid_awarded").awarded_to],
+                ["Supplier", step("award_recommended").awarded_to],
                 ["PO no.", step("po_signed").po_no],
                 ["Requisitioning office", pr.office],
                 ["PR no.", `${pr.pr_no}${step("series_assigned").series_no ? ` (${step("series_assigned").series_no})` : ""}`],
