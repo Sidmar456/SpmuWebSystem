@@ -11,7 +11,7 @@ export default function IirupDetail() {
     const { id } = useParams();
     const location = useLocation();
     const navigate = useNavigate();
-    const { data, error, loading, reload } = useApi(`/iirups/${id}`);
+    const { data, error, loading, reload } = useApi(`/iirups/${id}`, undefined, { live: true });
     const [dialog, setDialog] = useState(null); // 'schedule' | 'dispose'
     const [notice, setNotice] = useState(location.state?.notice ?? '');
 

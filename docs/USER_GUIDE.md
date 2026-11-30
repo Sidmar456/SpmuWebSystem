@@ -103,6 +103,8 @@ You see more menus: Dashboard, Suppliers and Accounts, plus the admin actions on
 2. **Approve**: set the quantity for each line (0 leaves a line out). Stock is not deducted yet. Or **Reject** with a reason the requester will see.
 3. When the requester comes: **Approved** tab, open it, **Issue items**, enter who received them. Stock is deducted now. If an item ran out in the meantime, nothing is deducted and you see which item is short.
 4. **Print** the RIS and have it signed.
+5. Nobody came to claim it? Open the approved request, **Cancel request**, and give a reason. The requester is notified and stock does not change.
+6. Someone walks in without an account: **Requests → New walk-in request**. A warning asks first: **Proceed as walk-in** (name and office; consumables only) or **Create account first** (adds their email; they get a link to set a password). Property always needs an account. **Change** on the requester card goes back to the choice.
 
 ### Availability inquiries
 
@@ -118,7 +120,9 @@ When the whole order arrives: **Record delivery** (DR or invoice no.). After ins
 
 After the IAR: **Stock in and issue**. For each accepted item pick an existing stock item or create a new one (stock no., name, property or consumable), and enter who receives them. This makes an RIS; property also gets an ICS (below ₱50,000) or a PAR (₱50,000 and up). Print each for signatures.
 
-**BAC validators** start on **Purchase requests → Waiting for me** (the PRs at a BAC step), then **Record: BAC validated** or **Return for corrections**, and later **Record: Bid awarded** with the supplier and amount.
+**BAC validators** start on **Purchase requests → Waiting for me** (the PRs at a BAC step), then click **Validate · Shopping (SVP)** or **Validate · Public bidding** (dated today), or **Return for corrections**. After the Supply Office closes the quotations, click **Recommend …** to recommend the lowest to the President.
+
+**Quotations (Supply Office).** After the BAC validates, open the PR's **Abstract of Quotations** and click **Add quotation** for each supplier: date and unit price per item. Shopping needs at least 3; bidding at least 1. Remove a wrong one with ✕ and add it again. Then record **Quotations evaluated (AOQ)** and **Print AOQ** for signatures.
 
 ### Turnovers
 

@@ -1,7 +1,7 @@
 import { ArrowUUpLeft, ClipboardText, DownloadSimple } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, buttonClass, Card, EmptyState, formatDateTime, Input, Spinner, StatusBadge } from '../../components/ui';
+import { Alert, buttonClass, Card, EmptyState, formatDateTime, Input, Pagination, Spinner, StatusBadge, today } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { REASONS } from '../turnovers/labels';
@@ -16,13 +16,15 @@ export default function History() {
     const [searchParams, setSearchParams] = useSearchParams();
     const from = searchParams.get('from') ?? '';
     const to = searchParams.get('to') ?? '';
+    const page = searchParams.get('page') ?? '';
 
+    // A new date range starts again at page 1.
     function setFilter(key, value) {
-        const next = { from, to, [key]: value };
+        const next = { from, to, page: '', [key]: value };
         setSearchParams(Object.fromEntries(Object.entries(next).filter(([, v]) => v)), { replace: true });
     }
 
-    const params = Object.fromEntries(Object.entries({ from, to }).filter(([, v]) => v));
+    const params = Object.fromEntries(Object.entries({ from, to, page }).filter(([, v]) => v));
     const { data, error, loading } = useApi('/history', params);
     const entries = data?.data ?? [];
 
@@ -30,7 +32,7 @@ export default function History() {
         <div className="space-y-4">
             <div>
                 <h1 className="text-xl font-semibold text-slate-900">{isAdmin ? 'Request history' : 'My history'}</h1>
-                <p className="text-sm text-slate-600">Item requests (RIS) and property turnovers (PRS), newest first.</p>
+                <p className="text-sm text-slate-600">Requests and turnovers, newest first.</p>
             </div>
 
             {isAdmin && <StockReport />}
@@ -53,7 +55,7 @@ export default function History() {
 
             <Card>
                 <p role="status" className="mb-3 text-sm text-slate-600">
-                    {data && `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}${from || to ? ' in this date range' : ''}`}
+                    {data && `${data.total} ${data.total === 1 ? 'entry' : 'entries'}${from || to ? ' in this date range' : ''}`}
                 </p>
                 <Alert>{error}</Alert>
                 {loading && !data ? (
@@ -95,6 +97,7 @@ export default function History() {
                         })}
                     </ol>
                 )}
+                <Pagination meta={data} onPage={(p) => setFilter('page', String(p))} />
             </Card>
         </div>
     );
@@ -102,7 +105,7 @@ export default function History() {
 
 /** S6.3: monthly per-item balances as a CSV file (opens in Excel). */
 function StockReport() {
-    const [month, setMonth] = useState(() => new Date().toLocaleDateString('en-CA').slice(0, 7)); // local YYYY-MM, not UTC
+    const [month, setMonth] = useState(() => today().slice(0, 7)); // local YYYY-MM, not UTC
 
     return (
         <Card title="Monthly stock report">

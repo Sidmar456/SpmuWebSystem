@@ -1,6 +1,6 @@
 import { ArrowLeft, Check, WarningCircle, X } from '@phosphor-icons/react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 /* Small set of shared building blocks. Keep styling here so screens stay consistent. */
 
@@ -23,9 +23,10 @@ export function Button({ variant = 'primary', className = '', ...props }) {
 }
 
 /** "Back to …" link above a page title. */
+/** Hidden when the page opens as a modal (in-[dialog]): the modal's Close does the same job. */
 export function BackLink({ to, children }) {
     return (
-        <Link to={to} className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand hover:underline sm:min-h-0">
+        <Link to={to} className="inline-flex min-h-11 in-[dialog]:hidden items-center gap-1 text-sm font-medium text-brand hover:underline sm:min-h-0">
             <ArrowLeft size={16} aria-hidden="true" />
             {children}
         </Link>
@@ -256,18 +257,64 @@ export function Modal({ open, title, onClose, children, wide = false }) {
             ref={ref}
             onClose={onClose}
             aria-labelledby={titleId}
-            className={`m-auto w-[calc(100%-2rem)] ${wide ? 'max-w-3xl' : 'max-w-lg'} glass rounded-xl p-0 shadow-xl backdrop:bg-maroon-900/40 backdrop:backdrop-blur-sm`}
+            className={`m-auto w-[calc(100%-2rem)] ${wide ? 'max-w-4xl' : 'max-w-lg'} max-h-[calc(100dvh-2rem)] overflow-hidden rounded-2xl bg-white p-0 text-slate-900 shadow-2xl ring-1 ring-slate-900/10 backdrop:bg-slate-900/55 backdrop:backdrop-blur-sm`}
         >
-            <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-                <h2 id={titleId} className="text-base font-semibold">
-                    {title}
-                </h2>
-                <Button variant="ghost" aria-label="Close" className="px-2" onClick={onClose}>
-                    <X size={20} aria-hidden="true" />
-                </Button>
-            </header>
-            <div className="p-4">{open && children}</div>
+            {/* Flex lives on this inner box: a class like `flex` on <dialog> itself would show it while closed. */}
+            <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
+                <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                        <span aria-hidden="true" className="h-7 w-1 shrink-0 rounded-full bg-brand" />
+                        <h2 id={titleId} className="truncate text-lg font-semibold">
+                            {title}
+                        </h2>
+                    </div>
+                    <Button variant="ghost" aria-label="Close" className="shrink-0 px-2" onClick={onClose}>
+                        <X size={20} aria-hidden="true" />
+                    </Button>
+                </header>
+                <div className="modal-body min-h-0 flex-1 overflow-y-auto bg-slate-50 px-6 py-5">{open && children}</div>
+            </div>
         </dialog>
+    );
+}
+
+/**
+ * Radio button styled as a selectable card. With `hint`: bold label over a hint, top-aligned.
+ * Without: one centered line showing `children` (custom content) or `label`.
+ */
+export function ChoiceCard({ name, value, checked, onChange, label, hint, children }) {
+    return (
+        <label
+            className={`flex min-h-11 cursor-pointer gap-3 rounded-md text-sm ring-1 transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-brand ${
+                hint ? 'p-3' : 'items-center px-3'
+            } ${checked ? 'bg-brand/10 ring-brand' : 'bg-white ring-slate-300 hover:bg-slate-50'}`}
+        >
+            <input type="radio" name={name} value={value} checked={checked} onChange={onChange} className={`${hint ? 'mt-0.5 ' : ''}size-4 accent-brand`} />
+            {hint ? (
+                <span>
+                    <span className="block font-medium text-slate-900">{label}</span>
+                    <span className="block text-xs text-slate-600">{hint}</span>
+                </span>
+            ) : (
+                (children ?? label)
+            )}
+        </label>
+    );
+}
+
+/** Link to a form page that opens it as a modal over the current page. Opened directly, the URL still shows a full page. */
+export function ModalLink({ state, ...props }) {
+    const location = useLocation();
+    return <Link {...props} state={{ ...state, background: location }} />;
+}
+
+/** A form page shown in a modal over the page it was opened from. Closing (Esc, X, Cancel) goes back to that page. */
+export function RouteModal({ title, children }) {
+    const navigate = useNavigate();
+    return (
+        <Modal open wide title={title} onClose={() => navigate(-1)}>
+            {children}
+        </Modal>
     );
 }
 

@@ -46,9 +46,9 @@ export default function InspectionForm() {
         <div className="space-y-4">
             <div>
                 <BackLink to="/inspections">Inspections</BackLink>
-                <h1 className="mt-1 text-xl font-semibold text-slate-900">Request a pre-inspection</h1>
+                <h1 className="mt-1 text-xl font-semibold text-slate-900 in-[dialog]:hidden">Request a pre-inspection</h1>
                 <p className="text-sm text-slate-600">
-                    Tell the Supply Office what is wrong with equipment in your care. They inspect it and say whether to repair, replace or turn it over.
+                    Describe the problem. The Supply Office inspects it and tells you whether to repair, replace or turn it over.
                 </p>
             </div>
 

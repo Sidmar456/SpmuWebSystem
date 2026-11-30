@@ -20,7 +20,7 @@ export default function Unserviceable() {
         <div className="space-y-4">
             <div>
                 <h1 className="text-xl font-semibold text-slate-900">Unserviceable property</h1>
-                <p className="text-sm text-slate-600">Received unserviceable items in the stockroom, consolidated into an IIRUP for the disposal committee.</p>
+                <p className="text-sm text-slate-600">Give each item its ARE no., then group them into an IIRUP for the disposal committee.</p>
             </div>
 
             <nav aria-label="Unserviceable property" className="flex gap-1 border-b border-slate-200">
@@ -47,7 +47,7 @@ export default function Unserviceable() {
 function Register({ page, onPage }) {
     const navigate = useNavigate();
     const params = { status: 'received', condition: 'unserviceable', unconsolidated: 1, ...(page ? { page } : {}) };
-    const { data, error, loading } = useApi('/turnovers', params);
+    const { data, error, loading } = useApi('/turnovers', params, { live: true });
     const [selected, setSelected] = useState([]);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
@@ -158,7 +158,7 @@ function Register({ page, onPage }) {
 }
 
 function IirupList() {
-    const { data, error, loading } = useApi('/iirups');
+    const { data, error, loading } = useApi('/iirups', undefined, { live: true });
 
     return (
         <Card>

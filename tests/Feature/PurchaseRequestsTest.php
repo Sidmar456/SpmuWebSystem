@@ -9,6 +9,7 @@ use App\Modules\Procurement\Inquiry;
 use App\Modules\Procurement\PurchaseRequest;
 use App\Modules\Requests\ItemRequest;
 use App\Modules\Stocks\Item;
+use App\Modules\Suppliers\Supplier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
@@ -121,7 +122,33 @@ class PurchaseRequestsTest extends TestCase
 
     private function step(User $by, int $id, string $step, array $extra = [])
     {
-        return $this->actingAs($by)->postJson("/api/purchase-requests/$id/steps", ['step' => $step, 'done_on' => now()->toDateString()] + $extra);
+        // BAC steps take no date: the server records today.
+        $date = $by->isValidator() ? [] : ['done_on' => now()->toDateString()];
+
+        return $this->actingAs($by)->postJson("/api/purchase-requests/$id/steps", ['step' => $step] + $date + $extra);
+    }
+
+    /** The Supply Office enters a quotation pricing every line of PR $id at $unitPrice. */
+    private function quote(int $id, float $unitPrice, ?string $supplier = null)
+    {
+        $supplierId = Supplier::create(['name' => $supplier ?? 'Supplier '.$unitPrice])->id;
+        $prices = PurchaseRequest::find($id)->lines()->pluck('id')->mapWithKeys(fn ($lineId) => [$lineId => $unitPrice])->all();
+
+        return $this->actingAs($this->admin)->postJson("/api/purchase-requests/$id/quotations", ['supplier_id' => $supplierId, 'quoted_on' => now()->toDateString(), 'prices' => $prices]);
+    }
+
+    /** Take PR $id from submitted to an approved award (shopping, three quotations, lowest at 11,000). */
+    private function throughAward(int $id, User $bac): void
+    {
+        $this->step($this->admin, $id, 'twg_verified')->assertOk();
+        $this->step($this->admin, $id, 'series_assigned', ['series_no' => '045'])->assertOk();
+        $this->step($bac, $id, 'bac_validated', ['mode' => 'svp'])->assertOk();
+        foreach ([12000, 11000, 11500] as $price) {
+            $this->quote($id, $price)->assertCreated();
+        }
+        $this->step($this->admin, $id, 'quotes_evaluated')->assertOk();
+        $this->step($bac, $id, 'award_recommended')->assertOk();
+        $this->step($this->admin, $id, 'award_approved')->assertOk();
     }
 
     public function test_office_steps_in_order_with_bac_validator(): void
@@ -136,20 +163,85 @@ class PurchaseRequestsTest extends TestCase
         $this->step($this->admin, $id, 'series_assigned')->assertJsonValidationErrors('series_no');
         $this->step($this->admin, $id, 'series_assigned', ['series_no' => '2026-11-045'])->assertOk();
 
-        // Supply cannot do BAC's step; BAC sees every PR.
-        $this->step($this->admin, $id, 'bac_validated')->assertForbidden();
+        // Supply cannot do BAC's step; BAC sees every PR, validates in one click with the mode, dated today.
+        $this->step($this->admin, $id, 'bac_validated', ['mode' => 'svp'])->assertForbidden();
         $this->actingAs($bac)->getJson('/api/purchase-requests')->assertJsonCount(1, 'data');
         $this->actingAs($bac)->getJson("/api/purchase-requests/$id")->assertJsonPath('next_step', 'bac_validated');
-        $this->step($bac, $id, 'bac_validated')->assertOk();
-        $this->step($bac, $id, 'bid_awarded', ['awarded_to' => 'ABC Trading', 'award_amount' => 24000])->assertOk();
+        $this->step($bac, $id, 'bac_validated', ['mode' => 'svp', 'done_on' => now()->subDays(3)->toDateString()])->assertJsonValidationErrors('done_on');
+        $this->step($bac, $id, 'bac_validated')->assertJsonValidationErrors('mode');
+        $this->step($bac, $id, 'bac_validated', ['mode' => 'svp'])->assertOk()
+            ->assertJsonPath('purchase_request.steps.2.done_on', fn ($d) => str_starts_with($d, now()->toDateString()))
+            ->assertJsonPath('purchase_request.steps.2.details.mode', 'svp');
 
-        foreach (['burs_certified', 'funds_certified', 'contract_approved'] as $step) {
+        // Shopping needs three complete quotations; the BAC recommends the lowest, the President approves.
+        $this->quote($id, 12000)->assertCreated()->assertJsonPath('quotation.total', '24000.00');
+        $this->quote($id, 11000, 'Mindanao Lab Supply')->assertCreated();
+        $this->step($this->admin, $id, 'quotes_evaluated')->assertJsonValidationErrors('step');
+        $this->quote($id, 11500)->assertCreated();
+        $this->step($this->admin, $id, 'quotes_evaluated')->assertOk();
+        $this->quote($id, 9000)->assertJsonValidationErrors('supplier_id');
+        $this->step($this->admin, $id, 'award_recommended')->assertForbidden();
+        $this->step($bac, $id, 'award_recommended')->assertOk()
+            ->assertJsonPath('purchase_request.steps.4.details.awarded_to', 'Mindanao Lab Supply')
+            ->assertJsonPath('purchase_request.steps.4.details.award_amount', '22000.00');
+        $this->step($bac, $id, 'award_approved')->assertForbidden();
+        $this->step($this->admin, $id, 'award_approved')->assertOk();
+
+        $this->step($this->admin, $id, 'contract_prepared')->assertOk();
+        $this->step($this->admin, $id, 'burs_certified')->assertJsonValidationErrors('burs_no');
+        $this->step($this->admin, $id, 'burs_certified', ['burs_no' => 'BURS-2026-11-001'])->assertOk();
+        foreach (['funds_certified', 'contract_approved'] as $step) {
             $this->step($this->admin, $id, $step)->assertOk();
         }
         $this->step($this->admin, $id, 'po_signed', ['po_no' => 'PO-2026-0101'])->assertOk()
-            ->assertJsonPath('purchase_request.status', 'ordered')
-            ->assertJsonPath('purchase_request.steps.3.details.awarded_to', 'ABC Trading');
+            ->assertJsonPath('purchase_request.status', 'ordered');
         $this->step($this->admin, $id, 'po_signed', ['po_no' => 'again'])->assertJsonValidationErrors('step');
+    }
+
+    public function test_quotations_are_complete_one_per_supplier_and_only_while_open(): void
+    {
+        $bac = User::factory()->create(['role' => 'validator']);
+        $id = $this->submittedPr();
+        $this->quote($id, 100)->assertJsonValidationErrors('supplier_id');
+
+        $this->step($this->admin, $id, 'twg_verified');
+        $this->step($this->admin, $id, 'series_assigned', ['series_no' => '045']);
+        $this->step($bac, $id, 'bac_validated', ['mode' => 'bidding']);
+
+        $supplier = Supplier::create(['name' => 'ABC Trading']);
+        $post = fn (array $prices, User $by) => $this->actingAs($by)->postJson("/api/purchase-requests/$id/quotations", ['supplier_id' => $supplier->id, 'quoted_on' => now()->toDateString(), 'prices' => $prices]);
+        $lineId = PurchaseRequest::find($id)->lines()->sole()->id;
+        $post([$lineId => 10], $this->user)->assertForbidden();
+        $post([], $this->admin)->assertJsonValidationErrors('prices');
+        $post([$lineId + 999 => 10], $this->admin)->assertJsonValidationErrors('prices');
+        $quotationId = $post([$lineId => 10], $this->admin)->assertCreated()->json('quotation.id');
+        $post([$lineId => 9], $this->admin)->assertJsonValidationErrors('supplier_id');
+
+        // Re-entering means removing first; a bidding goes on with one bid.
+        $this->actingAs($this->admin)->deleteJson("/api/purchase-requests/$id/quotations/$quotationId")->assertNoContent();
+        $post([$lineId => 9], $this->admin)->assertCreated();
+        $this->step($this->admin, $id, 'quotes_evaluated')->assertOk()->assertJsonPath('purchase_request.steps.3.details.mode', 'bidding');
+        $this->actingAs($this->admin)->deleteJson("/api/purchase-requests/$id/quotations/".PurchaseRequest::find($id)->quotations()->value('id'))->assertJsonValidationErrors('supplier_id');
+    }
+
+    public function test_president_not_approving_returns_the_pr_and_quotations_start_over(): void
+    {
+        $bac = User::factory()->create(['role' => 'validator']);
+        $id = $this->submittedPr();
+        $this->step($this->admin, $id, 'twg_verified');
+        $this->step($this->admin, $id, 'series_assigned', ['series_no' => '045']);
+        $this->step($bac, $id, 'bac_validated', ['mode' => 'svp']);
+        foreach ([3, 2, 1] as $price) {
+            $this->quote($id, $price);
+        }
+        $this->step($this->admin, $id, 'quotes_evaluated');
+        $this->step($bac, $id, 'award_recommended');
+
+        $this->actingAs($this->admin)->postJson("/api/purchase-requests/$id/return", ['step' => 'award_approved', 'remarks' => 'Award not approved: re-check the specs'])
+            ->assertOk()->assertJsonPath('purchase_request.status', 'returned');
+        $lineId = PurchaseRequest::find($id)->lines()->sole()->id;
+        $this->actingAs($this->user)->putJson("/api/purchase-requests/$id", ['purpose' => 'Lab', 'lines' => [['id' => $lineId, 'description' => 'Microscope', 'quantity' => 2, 'unit_cost' => 1500]]])->assertOk();
+        $this->assertSame(0, PurchaseRequest::find($id)->quotations()->count());
     }
 
     public function test_bac_returns_and_end_user_corrects_then_steps_restart(): void
@@ -159,7 +251,7 @@ class PurchaseRequestsTest extends TestCase
         $this->step($this->admin, $id, 'twg_verified');
         $this->step($this->admin, $id, 'series_assigned', ['series_no' => '045']);
 
-        $this->actingAs($this->admin)->postJson("/api/purchase-requests/$id/return", ['step' => 'series_assigned', 'remarks' => 'x'])->assertJsonValidationErrors('step');
+        $this->actingAs($this->admin)->postJson("/api/purchase-requests/$id/return", ['step' => 'twg_verified', 'remarks' => 'x'])->assertJsonValidationErrors('step');
         $this->actingAs($bac)->postJson("/api/purchase-requests/$id/return", ['step' => 'bac_validated', 'remarks' => 'Specs too brand-specific'])
             ->assertOk()->assertJsonPath('purchase_request.status', 'returned');
         $this->step($bac, $id, 'bac_validated')->assertJsonValidationErrors('step');
@@ -182,12 +274,8 @@ class PurchaseRequestsTest extends TestCase
 
         $this->actingAs($this->admin)->postJson("/api/purchase-requests/$id/delivery", ['delivered_on' => $today, 'delivery_ref' => 'DR-1'])->assertJsonValidationErrors('status');
 
-        foreach (['twg_verified' => [], 'series_assigned' => ['series_no' => '045']] as $step => $extra) {
-            $this->step($this->admin, $id, $step, $extra);
-        }
-        $this->step($bac, $id, 'bac_validated');
-        $this->step($bac, $id, 'bid_awarded', ['awarded_to' => 'ABC', 'award_amount' => 1]);
-        foreach (['burs_certified' => [], 'funds_certified' => [], 'contract_approved' => [], 'po_signed' => ['po_no' => 'PO-1']] as $step => $extra) {
+        $this->throughAward($id, $bac);
+        foreach (['contract_prepared' => [], 'burs_certified' => ['burs_no' => 'B-1'], 'funds_certified' => [], 'contract_approved' => [], 'po_signed' => ['po_no' => 'PO-1']] as $step => $extra) {
             $this->step($this->admin, $id, $step, $extra);
         }
 
@@ -213,11 +301,8 @@ class PurchaseRequestsTest extends TestCase
     private function throughIar(int $id, array $accepted): void
     {
         $bac = User::factory()->create(['role' => 'validator']);
-        $this->step($this->admin, $id, 'twg_verified');
-        $this->step($this->admin, $id, 'series_assigned', ['series_no' => '045']);
-        $this->step($bac, $id, 'bac_validated');
-        $this->step($bac, $id, 'bid_awarded', ['awarded_to' => 'ABC', 'award_amount' => 1]);
-        foreach (['burs_certified' => [], 'funds_certified' => [], 'contract_approved' => [], 'po_signed' => ['po_no' => 'PO-1']] as $step => $extra) {
+        $this->throughAward($id, $bac);
+        foreach (['contract_prepared' => [], 'burs_certified' => ['burs_no' => 'B-1'], 'funds_certified' => [], 'contract_approved' => [], 'po_signed' => ['po_no' => 'PO-1']] as $step => $extra) {
             $this->step($this->admin, $id, $step, $extra);
         }
         $this->actingAs($this->admin)->postJson("/api/purchase-requests/$id/delivery", ['delivered_on' => now()->toDateString(), 'delivery_ref' => 'DR-1']);
@@ -282,9 +367,16 @@ class PurchaseRequestsTest extends TestCase
         $this->actingAs($bac)->getJson('/api/purchase-requests?waiting=1')
             ->assertJsonCount(1, 'data')->assertJsonPath('data.0.next_step', 'bac_validated');
         $this->actingAs($this->user)->getJson('/api/purchase-requests?waiting=1')->assertJsonCount(0, 'data');
-        $this->step($bac, $id, 'bac_validated');
-        $this->step($bac, $id, 'bid_awarded', ['awarded_to' => 'ABC', 'award_amount' => 1]);
-        $this->assertSame(1, $counts()['prs_to_act'], 'back to the Supply Office');
+        $this->step($bac, $id, 'bac_validated', ['mode' => 'svp']);
+        $this->assertSame(1, $counts()['prs_to_act'], 'back to the Supply Office for quotations');
+        foreach ([3, 2, 1] as $price) {
+            $this->quote($id, $price);
+        }
+        $this->step($this->admin, $id, 'quotes_evaluated');
+        $this->assertSame(0, $counts()['prs_to_act'], 'BAC recommends the award');
+        $this->actingAs($bac)->getJson('/api/purchase-requests?waiting=1')->assertJsonPath('data.0.next_step', 'award_recommended');
+        $this->step($bac, $id, 'award_recommended');
+        $this->assertSame(1, $counts()['prs_to_act'], 'President approval is recorded by the Supply Office');
 
         // Four days later, the reminder lists the inquiry and the PR.
         $this->travel(4)->days();

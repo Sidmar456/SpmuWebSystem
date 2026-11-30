@@ -1,7 +1,7 @@
 import { ChatCircleText, Printer, ShoppingCart } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Alert, BackLink, Button, buttonClass, Card, Detail, formatDateTime, Input, Modal, Spinner, StatusBadge } from '../../components/ui';
+import { Alert, BackLink, Button, buttonClass, Card, ChoiceCard, Detail, formatDateTime, Input, Modal, ModalLink, Spinner, StatusBadge } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
@@ -12,7 +12,7 @@ export default function InquiryDetail() {
     const { isAdmin } = useAuth();
     const location = useLocation();
     const navigate = useNavigate();
-    const { data, error, loading, reload } = useApi(`/inquiries/${id}`);
+    const { data, error, loading, reload } = useApi(`/inquiries/${id}`, undefined, { live: true });
     const [answering, setAnswering] = useState(false);
     const [notice, setNotice] = useState(location.state?.notice ?? '');
 
@@ -51,10 +51,10 @@ export default function InquiryDetail() {
                         </Link>
                     )}
                     {canBuy && (
-                        <Link to={`/purchase-requests/new?inquiry=${q.id}`} className={buttonClass('primary')}>
+                        <ModalLink to={`/purchase-requests/new?inquiry=${q.id}`} className={buttonClass('primary')}>
                             <ShoppingCart size={18} aria-hidden="true" />
                             Create purchase request
-                        </Link>
+                        </ModalLink>
                     )}
                     {isAdmin && q.status === 'pending' && (
                         <Button onClick={() => setAnswering(true)}>
@@ -159,15 +159,14 @@ function AnswerForm({ inquiry, onDone }) {
                             </legend>
                             <div className="mt-1 grid gap-2 sm:grid-cols-2">
                                 {Object.entries(AVAILABILITY).map(([value, [label]]) => (
-                                    <label
+                                    <ChoiceCard
                                         key={value}
-                                        className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 text-sm ring-1 transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-brand ${
-                                            answers[l.id].availability === value ? 'bg-brand/10 ring-brand' : 'bg-white ring-slate-300 hover:bg-slate-50'
-                                        }`}
-                                    >
-                                        <input type="radio" name={`line-${l.id}`} value={value} checked={answers[l.id].availability === value} onChange={() => set(l.id, 'availability', value)} className="size-4 accent-brand" />
-                                        {label}
-                                    </label>
+                                        name={`line-${l.id}`}
+                                        value={value}
+                                        checked={answers[l.id].availability === value}
+                                        onChange={() => set(l.id, 'availability', value)}
+                                        label={label}
+                                    />
                                 ))}
                             </div>
                             <div className="mt-2">

@@ -83,7 +83,7 @@ export default function ItemForm() {
         <div className="space-y-4">
             <div>
                 <BackLink to={editing ? `/stocks/${id}` : '/stocks'}>{editing ? 'Item details' : 'Stocks'}</BackLink>
-                <h1 className="mt-1 text-xl font-semibold text-slate-900">{editing ? `Edit ${existing.data.item.name}` : 'Add item'}</h1>
+                <h1 className="mt-1 text-xl font-semibold text-slate-900 in-[dialog]:hidden">{editing ? `Edit ${existing.data.item.name}` : 'Add item'}</h1>
             </div>
 
             <Card>

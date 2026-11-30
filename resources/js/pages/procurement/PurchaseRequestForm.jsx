@@ -97,9 +97,9 @@ export default function PurchaseRequestForm() {
         <div className="space-y-4">
             <div>
                 <BackLink to={inquiryId ? `/inquiries/${inquiryId}` : `/inspections/${inspectionId}`}>{fromLabel}</BackLink>
-                <h1 className="mt-1 text-xl font-semibold text-slate-900">New purchase request</h1>
+                <h1 className="mt-1 text-xl font-semibold text-slate-900 in-[dialog]:hidden">New purchase request</h1>
                 <p className="text-sm text-slate-600">
-                    {inquiryId ? 'Items the Supply Office tagged not available. Add the specifications and an estimated unit cost.' : 'Parts or consumables for the inspected equipment.'}
+                    {inquiryId ? 'Add the specifications and an estimated unit cost for each item.' : 'Parts or consumables for the inspected equipment.'}
                 </p>
             </div>
 

@@ -1,7 +1,7 @@
 import { EnvelopeSimple, PencilSimple, Trash, Truck } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Alert, BackLink, Badge, Button, buttonClass, Card, Detail, EmptyState, formatDateTime, Input, Modal, Spinner, Textarea, useErrorFocus } from '../../components/ui';
+import { Alert, BackLink, Badge, Button, buttonClass, Card, Detail, EmptyState, formatDateTime, Input, Modal, ModalLink, Spinner, Textarea, useErrorFocus } from '../../components/ui';
 import { api, formErrors } from '../../lib/api';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
@@ -32,10 +32,10 @@ export default function SupplierDetail() {
                         <EnvelopeSimple size={18} aria-hidden="true" />
                         Request stock
                     </Button>
-                    <Link to={`/suppliers/${s.id}/edit`} className={buttonClass('secondary')}>
+                    <ModalLink to={`/suppliers/${s.id}/edit`} className={buttonClass('secondary')}>
                         <PencilSimple size={18} aria-hidden="true" />
                         Edit
-                    </Link>
+                    </ModalLink>
                     <Button variant="secondary" onClick={() => setConfirming(true)}>
                         <Trash size={18} aria-hidden="true" />
                         Remove
@@ -151,7 +151,7 @@ export default function SupplierDetail() {
                     <DeliverForm
                         order={delivering}
                         onDone={() => {
-                            setNotice(`${delivering.order_no} received. The quantities were added to stock.`);
+                            setNotice(`${delivering.order_no} received.`);
                             setDelivering(null);
                             orders.reload();
                             reload();
@@ -266,7 +266,6 @@ function DeliverForm({ order, onDone }) {
     return (
         <form ref={formRef} onSubmit={submit} className="space-y-4" noValidate>
             <Alert>{message}</Alert>
-            <p className="text-sm text-slate-600">Each quantity is added to stock and shows on the item's stock card as a delivery.</p>
             {order.lines.map((l, i) => (
                 <Input
                     key={l.id}

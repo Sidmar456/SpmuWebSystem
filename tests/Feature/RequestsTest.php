@@ -45,6 +45,11 @@ class RequestsTest extends TestCase
             ->assertJsonPath('request.status', 'issued');
 
         $this->assertSame(16, $paper->fresh()->quantity);
+
+        $weekly = $this->actingAs($admin)->getJson('/api/dashboard')->json('weekly');
+        $this->assertCount(7, $weekly);
+        $this->assertSame(today()->toDateString(), $weekly[6]['date']);
+        $this->assertSame(4, $weekly[6]['out'], 'The issue shows as units out today.');
     }
 
     public function test_cannot_request_more_than_available(): void
@@ -76,6 +81,87 @@ class RequestsTest extends TestCase
 
         $this->assertSame(5, $other->fresh()->quantity, 'Whole issue rolls back.');
         $this->assertSame(RequestStatus::Approved, ItemRequest::find($id)->status);
+    }
+
+    public function test_admin_cancels_an_approved_request_nobody_claimed(): void
+    {
+        $user = User::factory()->create();
+        $admin = User::factory()->admin()->create();
+        $item = Item::factory()->withQuantity(10)->create();
+        $id = $this->actingAs($user)->postJson('/api/requests', [
+            'purpose' => 'x', 'lines' => [['item_id' => $item->id, 'quantity' => 2]],
+        ])->json('request.id');
+        $this->actingAs($admin)->postJson("/api/requests/$id/approve")->assertOk();
+
+        $this->actingAs($user)->postJson("/api/requests/$id/cancel")->assertJsonValidationErrors('status');
+        $this->actingAs($admin)->postJson("/api/requests/$id/cancel")->assertJsonValidationErrors('remarks');
+
+        $this->actingAs($admin)->postJson("/api/requests/$id/cancel", ['remarks' => 'Not claimed in 2 weeks.'])
+            ->assertOk()->assertJsonPath('request.status', 'cancelled');
+
+        $this->assertSame(10, $item->fresh()->quantity);
+        $this->assertSame('Not claimed in 2 weeks.', ItemRequest::find($id)->remarks);
+        $this->actingAs($admin)->postJson("/api/requests/$id/issue", ['received_by' => 'A'])->assertUnprocessable();
+    }
+
+    public function test_admin_files_for_a_walk_in_without_an_account(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $paper = Item::factory()->withQuantity(10)->create();
+        $chair = Item::factory()->property()->withQuantity(5)->create();
+        $walkIn = ['requester' => 'walk_in', 'requester_name' => 'Juan Dela Cruz', 'requester_office' => 'Registrar'];
+
+        $this->actingAs(User::factory()->create())->postJson('/api/requests', $walkIn + [
+            'purpose' => 'x', 'lines' => [['item_id' => $paper->id, 'quantity' => 1]],
+        ])->assertForbidden();
+
+        $this->actingAs($admin)->postJson('/api/requests', $walkIn + [
+            'purpose' => 'x', 'lines' => [['item_id' => $chair->id, 'quantity' => 1]],
+        ])->assertJsonValidationErrors('lines.0.item_id');
+
+        $id = $this->actingAs($admin)->postJson('/api/requests', $walkIn + [
+            'purpose' => 'Forms', 'lines' => [['item_id' => $paper->id, 'quantity' => 2]],
+        ])->assertCreated()->json('request.id');
+
+        $r = ItemRequest::find($id);
+        $this->assertSame('Juan Dela Cruz', $r->requester_name);
+        $this->assertSame('Registrar', $r->office);
+        $this->actingAs($admin)->getJson('/api/requests?search=Dela Cruz')->assertJsonPath('data.0.id', $id);
+    }
+
+    public function test_admin_creates_the_account_first_then_files_the_request(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $chair = Item::factory()->property()->withQuantity(5)->create();
+
+        $id = $this->actingAs($admin)->postJson('/api/requests', [
+            'requester' => 'new_account', 'requester_name' => 'Maria Santos', 'requester_office' => 'CICS', 'requester_email' => 'maria@example.com',
+            'purpose' => 'Office chair', 'lines' => [['item_id' => $chair->id, 'quantity' => 1]],
+        ])->assertCreated()->json('request.id');
+
+        $maria = User::where('email', 'maria@example.com')->sole();
+        $this->assertSame('approved', $maria->status->value);
+        $this->assertSame($maria->id, ItemRequest::find($id)->user_id);
+        $this->assertNull(ItemRequest::find($id)->requester_name);
+        Notification::assertSentTo($maria, \Illuminate\Auth\Notifications\ResetPassword::class);
+
+        $this->actingAs($admin)->postJson('/api/requests', [
+            'requester' => 'new_account', 'requester_name' => 'Again', 'requester_office' => 'CICS', 'requester_email' => 'maria@example.com',
+            'purpose' => 'x', 'lines' => [['item_id' => $chair->id, 'quantity' => 1]],
+        ])->assertJsonValidationErrors('requester_email');
+    }
+
+    public function test_claim_code_with_office_finds_the_request(): void
+    {
+        $item = Item::factory()->withQuantity(10)->create();
+        $id = $this->actingAs(User::factory()->create())->postJson('/api/requests', [
+            'purpose' => 'x', 'lines' => [['item_id' => $item->id, 'quantity' => 1]],
+        ])->json('request.id');
+        $no = ItemRequest::find($id)->request_no;
+
+        $this->actingAs(User::factory()->admin()->create())->getJson('/api/requests?search=CICS-'.$no)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $id);
     }
 
     public function test_personnel_see_only_their_own_requests(): void

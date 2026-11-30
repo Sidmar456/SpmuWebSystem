@@ -1,7 +1,7 @@
 import { HandArrowDown, Printer } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Alert, BackLink, Button, buttonClass, Card, Detail, formatDateTime, Input, Modal, ProgressSteps, Select, Spinner, StatusBadge, Textarea } from '../../components/ui';
+import { Alert, BackLink, Button, buttonClass, Card, ChoiceCard, Detail, formatDateTime, Input, Modal, ProgressSteps, Select, Spinner, StatusBadge, Textarea } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
@@ -13,7 +13,7 @@ export default function TurnoverDetail() {
     const { isAdmin } = useAuth();
     const location = useLocation();
     const navigate = useNavigate();
-    const { data, error, loading, reload } = useApi(`/turnovers/${id}`);
+    const { data, error, loading, reload } = useApi(`/turnovers/${id}`, undefined, { live: true });
     const [inspecting, setInspecting] = useState(false);
     const [notice, setNotice] = useState(location.state?.notice ?? '');
 
@@ -165,15 +165,10 @@ function ReceiveForm({ turnover, onDone }) {
         e.preventDefault();
         if (decision === 'accept') {
             // Keep the person's remarks unless the office writes its own.
-            run(`/turnovers/${turnover.id}/receive`, { condition, ...(remarks.trim() ? { remarks } : {}) }, () =>
-                onDone(
-                    condition === 'serviceable'
-                        ? `Accepted. ${turnover.user.name} is cleared, and ${turnover.quantity} ${item.unit} went back to stock.`
-                        : `Accepted as unserviceable. ${turnover.user.name} is cleared; stock was not changed (for disposal).`,
-                ),
-            );
+            // No notice: the outcome alert on the page already says accepted or not.
+            run(`/turnovers/${turnover.id}/receive`, { condition, ...(remarks.trim() ? { remarks } : {}) }, () => onDone(''));
         } else {
-            run(`/turnovers/${turnover.id}/reject`, { remarks }, () => onDone(`Not accepted. ${turnover.user.name} was notified and still holds the item.`));
+            run(`/turnovers/${turnover.id}/reject`, { remarks }, () => onDone(''));
         }
     }
 
@@ -193,18 +188,7 @@ function ReceiveForm({ turnover, onDone }) {
                 <legend className="text-sm font-medium text-slate-700">Decision</legend>
                 <div className="mt-1 grid gap-2 sm:grid-cols-2">
                     {options.map(([value, label, hint]) => (
-                        <label
-                            key={value}
-                            className={`flex min-h-11 cursor-pointer gap-3 rounded-md p-3 text-sm ring-1 transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-brand ${
-                                decision === value ? 'bg-brand/10 ring-brand' : 'bg-white ring-slate-300 hover:bg-slate-50'
-                            }`}
-                        >
-                            <input type="radio" name="decision" value={value} checked={decision === value} onChange={() => setDecision(value)} className="mt-0.5 size-4 accent-brand" />
-                            <span>
-                                <span className="block font-medium text-slate-900">{label}</span>
-                                <span className="block text-xs text-slate-600">{hint}</span>
-                            </span>
-                        </label>
+                        <ChoiceCard key={value} name="decision" value={value} checked={decision === value} onChange={() => setDecision(value)} label={label} hint={hint} />
                     ))}
                 </div>
             </fieldset>

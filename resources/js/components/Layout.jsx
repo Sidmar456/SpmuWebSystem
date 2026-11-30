@@ -44,7 +44,7 @@ export default function Layout() {
     }, [location.pathname]);
 
     // Unread count for the bell: refreshed on every screen change and when notifications are read.
-    const notifications = useApi('/notifications');
+    const notifications = useApi('/notifications', undefined, { live: true });
     const unread = notifications.data?.unread ?? 0;
     useEffect(() => {
         notifications.reload();

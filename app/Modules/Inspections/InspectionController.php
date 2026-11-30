@@ -10,7 +10,6 @@ use App\Modules\Stocks\ItemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -24,7 +23,7 @@ class InspectionController
 
         $inspections = Inspection::query()
             ->with(['user:id,name,office', 'line.item:id,stock_no,name,unit', 'line.request:id,request_no'])
-            ->when(! $this->isAdmin($request->user()), fn ($q) => $q->where('user_id', $request->user()->id))
+            ->when(! $request->user()->isAdmin(), fn ($q) => $q->where('user_id', $request->user()->id))
             ->when($request->status === 'open', fn ($q) => $q->whereIn('status', [InspectionStatus::Requested, InspectionStatus::Scheduled]))
             ->when($request->status && $request->status !== 'open', fn ($q) => $q->where('status', $request->status))
             ->latest('id')
@@ -134,11 +133,6 @@ class InspectionController
 
     private function authorizeView(User $user, Inspection $inspection): void
     {
-        abort_unless($this->isAdmin($user) || $inspection->user_id === $user->id, 403);
-    }
-
-    private function isAdmin(User $user): bool
-    {
-        return Gate::forUser($user)->allows('admin');
+        abort_unless($user->isAdmin() || $inspection->user_id === $user->id, 403);
     }
 }

@@ -1,6 +1,6 @@
 import { Plus } from '@phosphor-icons/react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, buttonClass, Card, EmptyState, formatDateTime, Pagination, Spinner, StatusBadge } from '../../components/ui';
+import { Alert, buttonClass, Card, EmptyState, formatDateTime, ModalLink, Pagination, Spinner, StatusBadge } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { INQUIRY_STATUS } from './labels';
@@ -19,7 +19,7 @@ export default function InquiryList() {
     }
 
     const params = Object.fromEntries(Object.entries({ status, page }).filter(([, v]) => v !== ''));
-    const { data, error, loading } = useApi('/inquiries', params);
+    const { data, error, loading } = useApi('/inquiries', params, { live: true });
 
     return (
         <div className="space-y-4">
@@ -28,15 +28,15 @@ export default function InquiryList() {
                     <h1 className="text-xl font-semibold text-slate-900">Availability inquiries</h1>
                     <p className="text-sm text-slate-600">
                         {isAdmin
-                            ? 'Supplies availability inquiries (SAI). Tag each item available or not available.'
-                            : 'Ask the Supply Office whether items are available before you prepare a purchase request (SAI).'}
+                            ? 'Tag each item available or not available.'
+                            : 'Ask whether items are available before you prepare a purchase request.'}
                     </p>
                 </div>
                 {!isAdmin && (
-                    <Link to="/inquiries/new" className={buttonClass('primary')}>
+                    <ModalLink to="/inquiries/new" className={buttonClass('primary')}>
                         <Plus size={18} weight="bold" aria-hidden="true" />
                         New inquiry
-                    </Link>
+                    </ModalLink>
                 )}
             </div>
 

@@ -1,24 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PencilSimple, Plus, ShoppingCartSimple, SlidersHorizontal } from '@phosphor-icons/react';
-import {
-    Alert,
-    BackLink,
-    Button,
-    buttonClass,
-    Card,
-    Detail,
-    EmptyState,
-    formatDateTime,
-    Input,
-    Modal,
-    MovementBadge,
-    Pagination,
-    Spinner,
-    StockBadge,
-    Textarea,
-    useErrorFocus,
-} from '../../components/ui';
+import { Alert, BackLink, Button, buttonClass, Card, Detail, EmptyState, formatDateTime, Input, Modal, ModalLink, MovementBadge, Pagination, Spinner, StockBadge, Textarea, useErrorFocus } from '../../components/ui';
 import { api, errorMessage, fieldErrors } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
@@ -62,10 +45,10 @@ export default function ItemDetail() {
                             <SlidersHorizontal size={18} aria-hidden="true" />
                             Adjust
                         </Button>
-                        <Link to={`/stocks/${it.id}/edit`} className={buttonClass('secondary')}>
+                        <ModalLink to={`/stocks/${it.id}/edit`} className={buttonClass('secondary')}>
                             <PencilSimple size={18} aria-hidden="true" />
                             Edit
-                        </Link>
+                        </ModalLink>
                     </div>
                 )}
             </div>
@@ -86,10 +69,10 @@ export default function ItemDetail() {
                                 <span className="text-lg">{it.unit} available</span>
                             </p>
                             {it.quantity > 0 ? (
-                                <Link to={`/requests/new?item=${it.id}`} className={`${buttonClass('primary')} w-full sm:w-auto`}>
+                                <ModalLink to={`/requests/new?item=${it.id}`} className={`${buttonClass('primary')} w-full sm:w-auto`}>
                                     <ShoppingCartSimple size={18} aria-hidden="true" />
                                     Request this item
-                                </Link>
+                                </ModalLink>
                             ) : (
                                 <p className="text-sm text-slate-600">Out of stock. Check again after the next delivery.</p>
                             )}

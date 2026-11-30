@@ -1,6 +1,6 @@
 import { Plus } from '@phosphor-icons/react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Alert, buttonClass, Card, EmptyState, formatDate, formatDateTime, Pagination, Spinner, StatusBadge } from '../../components/ui';
+import { Alert, buttonClass, Card, EmptyState, formatDate, formatDateTime, ModalLink, Pagination, Spinner, StatusBadge } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/useApi';
 import { INSPECTION_STATUS, OUTCOMES } from './labels';
@@ -20,7 +20,7 @@ export default function InspectionList() {
     }
 
     const params = Object.fromEntries(Object.entries({ status, page }).filter(([, v]) => v !== ''));
-    const { data, error, loading } = useApi('/inspections', params);
+    const { data, error, loading } = useApi('/inspections', params, { live: true });
 
     return (
         <div className="space-y-4">
@@ -29,15 +29,15 @@ export default function InspectionList() {
                     <h1 className="text-xl font-semibold text-slate-900">{isAdmin ? 'Pre-inspections' : 'My inspection requests'}</h1>
                     <p className="text-sm text-slate-600">
                         {isAdmin
-                            ? 'Equipment that personnel reported. Set a date, inspect it, then record the condition found.'
-                            : 'Ask the Supply Office to inspect equipment in your care before you repair, replace or turn it over.'}
+                            ? 'Set a date, inspect, then record the condition found.'
+                            : 'Have equipment checked before you repair, replace or turn it over.'}
                     </p>
                 </div>
                 {!isAdmin && (
-                    <Link to="/inspections/new" className={buttonClass('primary')}>
+                    <ModalLink to="/inspections/new" className={buttonClass('primary')}>
                         <Plus size={18} weight="bold" aria-hidden="true" />
                         Request inspection
-                    </Link>
+                    </ModalLink>
                 )}
             </div>
 

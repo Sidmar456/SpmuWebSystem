@@ -115,6 +115,7 @@ class TurnoversTest extends TestCase
     {
         $item = Item::factory()->property()->withQuantity(2)->create();
         $lineId = $this->issue($item, 1);
+        $this->travel(1)->minutes();
         $this->actingAs($this->user)->postJson('/api/turnovers', [
             'item_request_line_id' => $lineId, 'quantity' => 1, 'reason' => 'transfer', 'condition' => 'serviceable',
         ]);
@@ -122,6 +123,24 @@ class TurnoversTest extends TestCase
         $this->actingAs($this->user)->getJson('/api/history')->assertJsonCount(2, 'data');
         $this->actingAs(User::factory()->create())->getJson('/api/history')->assertJsonCount(0, 'data');
         $this->actingAs($this->admin)->getJson("/api/history?user_id={$this->user->id}")->assertJsonCount(2, 'data');
+
+        // Newest first across both kinds: the turnover came after the request.
+        $this->actingAs($this->user)->getJson('/api/history')
+            ->assertJsonPath('data.0.kind', 'turnover')
+            ->assertJsonPath('data.1.kind', 'request')
+            ->assertJsonPath('total', 2)
+            ->assertJsonPath('last_page', 1);
+    }
+
+    public function test_history_is_paginated(): void
+    {
+        $item = Item::factory()->property()->withQuantity(30)->create();
+        foreach (range(1, 26) as $_) {
+            $this->actingAs($this->user)->postJson('/api/requests', ['purpose' => 'x', 'lines' => [['item_id' => $item->id, 'quantity' => 1]]]);
+        }
+
+        $this->actingAs($this->user)->getJson('/api/history')->assertJsonCount(25, 'data')->assertJsonPath('last_page', 2);
+        $this->actingAs($this->user)->getJson('/api/history?page=2')->assertJsonCount(1, 'data');
     }
 
     public function test_unserviceable_register_and_are_number(): void

@@ -1,7 +1,8 @@
-import { Check, HandArrowUp, Printer, Prohibit, X } from '@phosphor-icons/react';
+import { Check, HandArrowUp, Printer, Prohibit, Ticket, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Alert, BackLink, Button, buttonClass, Card, Detail, formatDateTime, Input, Modal, StatusBadge, Spinner, Textarea } from '../../components/ui';
+import { claimCode } from './claimCode';
+import { Alert, BackLink, Button, buttonClass, Card, Detail, formatDateTime, Input, Modal, ProgressSteps, StatusBadge, Spinner, Textarea } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
@@ -11,8 +12,8 @@ export default function RequestDetail() {
     const { user, isAdmin } = useAuth();
     const location = useLocation();
     const navigate = useNavigate();
-    const { data, error, loading, reload } = useApi(`/requests/${id}`);
-    const [dialog, setDialog] = useState(null); // 'approve' | 'reject' | 'issue' | 'cancel' | null
+    const { data, error, loading, reload } = useApi(`/requests/${id}`, undefined, { live: true });
+    const [dialog, setDialog] = useState(null); // 'approve' | 'reject' | 'issue' | 'cancel' | 'close' | 'claim' | null
     const [notice, setNotice] = useState(location.state?.notice ?? '');
 
     // Show the "submitted" notice once; a reload should not repeat it.
@@ -48,6 +49,12 @@ export default function RequestDetail() {
                         <Printer size={18} aria-hidden="true" />
                         Print
                     </Link>
+                    {r.status === 'approved' && (isOwner || isAdmin) && (
+                        <Button variant="secondary" onClick={() => setDialog('claim')}>
+                            <Ticket size={18} aria-hidden="true" />
+                            Claim code
+                        </Button>
+                    )}
                     {isAdmin && r.status === 'pending' && (
                         <>
                             <Button onClick={() => setDialog('approve')}>
@@ -66,8 +73,8 @@ export default function RequestDetail() {
                             Issue items
                         </Button>
                     )}
-                    {isOwner && r.status === 'pending' && (
-                        <Button variant="secondary" onClick={() => setDialog('cancel')}>
+                    {((isOwner && r.status === 'pending') || (isAdmin && r.status === 'approved')) && (
+                        <Button variant="secondary" onClick={() => setDialog(r.status === 'approved' ? 'close' : 'cancel')}>
                             <Prohibit size={18} aria-hidden="true" />
                             Cancel request
                         </Button>
@@ -76,18 +83,16 @@ export default function RequestDetail() {
             </div>
 
             <Alert kind="success">{notice}</Alert>
-            {isOwner && !isAdmin && r.status === 'approved' && (
-                <Alert kind="success">Approved. Claim your items at the Supply Office and bring this request number.</Alert>
-            )}
+            <NextStep request={r} isAdmin={isAdmin} />
 
             <Card>
-                <Steps status={r.status} />
+                <ProgressSteps label="Progress" steps={requestSteps(r)} />
             </Card>
 
             <Card>
                 <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                     <Detail label="Requested by">
-                        {r.user.name}
+                        {r.requester_name ? `${r.requester_name} (walk-in)` : r.user.name}
                         <p className="text-xs text-slate-500">{r.office || r.user.office}</p>
                     </Detail>
                     <Detail label="Purpose">{r.purpose}</Detail>
@@ -97,7 +102,7 @@ export default function RequestDetail() {
                             <p className="text-xs text-slate-500">{formatDateTime(r.decided_at)}</p>
                         </Detail>
                     )}
-                    {r.remarks && <Detail label={r.status === 'rejected' ? 'Reason' : 'Remarks'}>{r.remarks}</Detail>}
+                    {r.remarks && <Detail label={['rejected', 'cancelled'].includes(r.status) ? 'Reason' : 'Remarks'}>{r.remarks}</Detail>}
                     {r.issuer && (
                         <Detail label="Issued by">
                             {r.issuer.name}
@@ -156,7 +161,27 @@ export default function RequestDetail() {
                 <RejectForm request={r} onDone={() => done('Request rejected. The requester was notified.')} />
             </Modal>
             <Modal open={dialog === 'issue'} title={`Issue ${r.request_no}`} onClose={() => setDialog(null)}>
-                <IssueForm request={r} onDone={() => done('Items issued and deducted from stock.')} />
+                <IssueForm request={r} onDone={() => done('Items issued.')} />
+            </Modal>
+            <Modal open={dialog === 'claim'} title={`Claim code for ${r.request_no}`} onClose={() => setDialog(null)}>
+                <div className="space-y-3 text-center">
+                    <p className="font-mono text-2xl font-semibold tracking-wider break-all text-slate-900 select-all sm:text-3xl">{claimCode(r)}</p>
+                    <p className="text-sm text-slate-600">Office code and request number. Give this at the Supply Office. Staff type it in the Requests search to find your request.</p>
+                    <div className="flex justify-end">
+                        <Button variant="secondary" onClick={() => setDialog(null)}>
+                            Close
+                        </Button>
+                    </div>
+                </div>
+            </Modal>
+            <Modal open={dialog === 'close'} title={`Cancel ${r.request_no}?`} onClose={() => setDialog(null)}>
+                <RejectForm
+                    request={r}
+                    action="cancel"
+                    note="For approved items nobody claimed. Stock is not changed."
+                    submit={['Cancelling…', 'Cancel request']}
+                    onDone={() => done('Request cancelled. The requester was notified.')}
+                />
             </Modal>
             <Modal open={dialog === 'cancel'} title={`Cancel ${r.request_no}?`} onClose={() => setDialog(null)}>
                 <CancelForm request={r} onKeep={() => setDialog(null)} onDone={() => done('Request cancelled.')} />
@@ -165,39 +190,26 @@ export default function RequestDetail() {
     );
 }
 
-/** Submitted, then approved, then issued. Rejected and cancelled end the flow at step 2. */
-function Steps({ status }) {
-    const ended = status === 'rejected' || status === 'cancelled';
-    const reached = { pending: 1, approved: 2, issued: 3, rejected: 2, cancelled: 2 }[status] ?? 1;
-    const steps = ['Submitted', ended ? (status === 'rejected' ? 'Rejected' : 'Cancelled') : 'Approved', 'Issued'];
+/** One line telling this viewer what happens next, as on the turnover and inquiry pages. Ended requests need none. */
+function NextStep({ request: r, isAdmin }) {
+    const text = {
+        pending: isAdmin ? 'Check the In stock column, then approve or reject.' : 'Waiting for the Supply Office to review.',
+        approved: isAdmin ? 'Issue the items when the requester gives the claim code at the counter.' : 'Approved. Claim your items at the Supply Office with your claim code.',
+    }[r.status];
+    if (!text) return null;
+    return <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">{text}</p>;
+}
 
-    return (
-        <ol aria-label="Progress" className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-            {steps.map((label, i) => {
-                const n = i + 1;
-                const done = n <= reached;
-                const stopped = ended && n === 2;
-                const state = stopped ? '' : done ? ' (done)' : n === reached + 1 && !ended ? ' (next)' : ' (not reached)';
-                return (
-                    <li key={label} aria-current={n === reached ? 'step' : undefined} className="flex items-center gap-2">
-                        <span
-                            className={`flex size-7 items-center justify-center rounded-full text-xs font-semibold ${
-                                stopped ? 'bg-red-100 text-red-700' : done ? 'bg-brand text-white' : 'bg-slate-100 text-slate-500'
-                            }`}
-                            aria-hidden="true"
-                        >
-                            {stopped ? <X size={14} weight="bold" /> : done ? <Check size={14} weight="bold" /> : n}
-                        </span>
-                        <span className={done ? 'font-medium text-slate-900' : 'text-slate-500'}>
-                            {label}
-                            <span className="sr-only">{state}</span>
-                        </span>
-                        {n < steps.length && <span aria-hidden="true" className="hidden h-px w-8 bg-slate-300 sm:block" />}
-                    </li>
-                );
-            })}
-        </ol>
-    );
+/** Submitted, then approved, then issued. Rejected and cancelled end the flow at step 2. */
+function requestSteps(r) {
+    const submitted = { label: 'Submitted', done: true, detail: formatDateTime(r.created_at) };
+    if (r.status === 'rejected') return [submitted, { label: 'Rejected', done: true, detail: formatDateTime(r.decided_at) }];
+    if (r.status === 'cancelled') return [submitted, { label: 'Cancelled', done: true, detail: formatDateTime(r.updated_at) }];
+    return [
+        submitted,
+        { label: 'Approved', done: !!r.decided_at, detail: r.decided_at ? formatDateTime(r.decided_at) : '' },
+        { label: 'Issued', done: r.status === 'issued', detail: r.issued_at ? formatDateTime(r.issued_at) : '' },
+    ];
 }
 
 function ApproveForm({ request, onDone }) {
@@ -214,7 +226,7 @@ function ApproveForm({ request, onDone }) {
     return (
         <form ref={formRef} onSubmit={submit} className="space-y-4" noValidate>
             <Alert>{message || errors.lines}</Alert>
-            <p className="text-sm text-slate-600">Approve less, or 0 to leave an item out. Stock is deducted only when the items are issued.</p>
+            <p className="text-sm text-slate-600">Approve less, or 0 to leave an item out.</p>
             {request.lines.map((line, i) => (
                 <Input
                     key={line.id}
@@ -242,13 +254,15 @@ function ApproveForm({ request, onDone }) {
     );
 }
 
-function RejectForm({ request, onDone }) {
+/** A reason the requester will see: rejecting a pending request, or cancelling an approved one nobody claimed. */
+function RejectForm({ request, onDone, action = 'reject', note, submit = ['Rejecting…', 'Reject request'] }) {
     const [remarks, setRemarks] = useState('');
     const { errors, message, busy, formRef, run } = useAction(['remarks']);
 
     return (
-        <form ref={formRef} onSubmit={(e) => (e.preventDefault(), run(`/requests/${request.id}/reject`, { remarks }, onDone))} className="space-y-4" noValidate>
+        <form ref={formRef} onSubmit={(e) => (e.preventDefault(), run(`/requests/${request.id}/${action}`, { remarks }, onDone))} className="space-y-4" noValidate>
             <Alert>{message}</Alert>
+            {note && <p className="text-sm text-slate-600">{note}</p>}
             <Textarea
                 label="Reason"
                 name="remarks"
@@ -260,7 +274,7 @@ function RejectForm({ request, onDone }) {
             />
             <div className="flex justify-end">
                 <Button type="submit" variant="danger" disabled={busy || !remarks.trim()}>
-                    {busy ? 'Rejecting…' : 'Reject request'}
+                    {busy ? submit[0] : submit[1]}
                 </Button>
             </div>
         </form>
@@ -268,7 +282,7 @@ function RejectForm({ request, onDone }) {
 }
 
 function IssueForm({ request, onDone }) {
-    const [receivedBy, setReceivedBy] = useState(request.user.name);
+    const [receivedBy, setReceivedBy] = useState(request.requester_name || request.user.name);
     const { errors, message, busy, formRef, run } = useAction(['received_by']);
     const lines = request.lines.filter((l) => l.quantity_approved > 0);
 
@@ -300,7 +314,7 @@ function IssueForm({ request, onDone }) {
             />
             <div className="flex justify-end">
                 <Button type="submit" disabled={busy || !receivedBy.trim()}>
-                    {busy ? 'Issuing…' : 'Issue and deduct stock'}
+                    {busy ? 'Issuing…' : 'Issue items'}
                 </Button>
             </div>
         </form>

@@ -14,7 +14,7 @@ export default function PurchaseRequestList() {
         const next = { status, waiting, page: '', ...changes };
         setSearchParams(Object.fromEntries(Object.entries(next).filter(([, v]) => v !== '' && v !== '1')), { replace: true });
     };
-    const { data, error, loading } = useApi('/purchase-requests', Object.fromEntries(Object.entries({ status, waiting, page }).filter(([, v]) => v !== '')));
+    const { data, error, loading } = useApi('/purchase-requests', Object.fromEntries(Object.entries({ status, waiting, page }).filter(([, v]) => v !== '')), { live: true });
 
     return (
         <div className="space-y-4">
@@ -22,8 +22,8 @@ export default function PurchaseRequestList() {
                 <h1 className="text-xl font-semibold text-slate-900">Purchase requests</h1>
                 <p className="text-sm text-slate-600">
                     {isAdmin || isValidator
-                        ? 'PRs prepared by end users. Record each office step in order; the BAC validates and records the bidding.'
-                        : 'Start a PR from an answered availability inquiry (items not available) or from a pre-inspection report (parts).'}
+                        ? 'Record each office step in order. The BAC validates and records the bidding.'
+                        : 'Start one from an answered availability inquiry or a pre-inspection report.'}
                 </p>
             </div>
 
@@ -75,7 +75,7 @@ export default function PurchaseRequestList() {
                                                 {pr.lines_count} {pr.lines_count === 1 ? 'item' : 'items'} · {formatDateTime(pr.created_at)}
                                             </p>
                                             {pr.next_step && (
-                                                <p className="text-xs font-medium text-amber-800">Waiting: {PR_STEPS.find(([step]) => step === pr.next_step)?.[1]}</p>
+                                                <WaitingFor step={pr.next_step} since={pr.updated_at} />
                                             )}
                                         </div>
                                         <div className="flex items-center gap-3">
@@ -91,5 +91,18 @@ export default function PurchaseRequestList() {
                 )}
             </Card>
         </div>
+    );
+}
+
+/** Which office holds the PR and for how long; more than a week turns red so stuck PRs stand out. */
+function WaitingFor({ step, since }) {
+    const found = PR_STEPS.find(([s]) => s === step);
+    const days = Math.floor((Date.now() - new Date(since)) / 86400000);
+    const late = days > 7;
+    return (
+        <p className={`text-xs font-medium ${late ? 'text-red-700' : 'text-amber-800'}`}>
+            Waiting: {found?.[1]} · {found?.[5]} · {days === 0 ? 'today' : `${days} day${days === 1 ? '' : 's'}`}
+            {late && ' (overdue)'}
+        </p>
     );
 }

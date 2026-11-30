@@ -83,7 +83,7 @@ Mark **P** (pass) or **F** (fail) and write the issue number from section 3 on e
 | ID | Steps | Expected | P/F | Notes |
 |---|---|---|---|---|
 | B1 | Log in as the validator; open **Purchase requests** | Every PR is listed, not only your own. No admin menus (Dashboard, Accounts) | | |
-| B2 | On a PR waiting for the BAC: **Record: BAC validated**, then **Record: Bid awarded** with a supplier and amount | Steps 3 and 4 done with your name. The Supply Office is notified it is their turn | | |
+| B2 | On a PR waiting for the BAC: click **Validate · Shopping (SVP)**. As the Supply Office, **Add quotation** three times, then record **Quotations evaluated (AOQ)**. As the BAC, click **Recommend …** | Validated with today's date, no form. The AOQ highlights the lowest price per item and the lowest total; **Print AOQ** works. The recommendation names the lowest supplier | | |
 | B3 | On another PR: **Return for corrections** with a reason | Status Returned for corrections; the requester sees the reason (U15) | | |
 
 ## 3. Issue log
